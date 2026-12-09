@@ -41,3 +41,6 @@ Windows Git Bash smoke test disables MSYS argument/path conversion for Docker co
 
 ### Service-specific Railway build selection
 The old root railway.toml selected the API Dockerfile and /readyz for all root-context services, overriding combined gateway settings. It is retained as a reference at deploy/railway/api.toml, not auto-discovered at repository root. Configure the API service directly with root /, Dockerfile and /readyz (300 seconds); configure the combined gateway with root /, RAILWAY_DOCKERFILE_PATH=combined-gateway/Dockerfile, RAILWAY_RUN_UID=0 for startup supervisor, and no API health check. Child gateways remain non-root. Verify actual build logs show the combined gateway stages, not Prisma, before pairing. On rollback to the standalone shared image, restore root /web-gateway and RAILWAY_DOCKERFILE_PATH=Dockerfile. Never add DATABASE_URL to either gateway.
+
+### Railway filesystem recovery directory
+The combined startup check accepts only an empty, non-symlink, root:root 0700 directory at /data/auth/lost+found. All other shared entries still require private permissions and node ownership. Preserve any recovered files and investigate offline rather than changing their permissions. The offline smoke test creates the expected recovery directory on a disposable volume.

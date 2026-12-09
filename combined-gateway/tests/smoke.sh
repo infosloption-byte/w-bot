@@ -21,6 +21,8 @@ cleanup() {
 }
 trap cleanup EXIT
 docker volume create "$volume" >/dev/null
+# Reproduce the empty recovery directory found on Railway ext4 volumes.
+docker run --rm --network none --mount "type=volume,source=$volume,target=/data/auth" --entrypoint sh "$image" -c 'mkdir -m 0700 /data/auth/lost+found'
 # All these secrets are disposable fixtures. No outbound network or WA pairing.
 docker run -d --name "$name" --network none --mount "type=volume,source=$volume,target=/data/auth" \
   -e WEB_CONNECT_ENABLED=false -e WEB_DRY_RUN=true \
@@ -59,5 +61,6 @@ assert.equal((await fetch("http://127.0.0.1:9029/status",{headers:{authorization
 console.log("Both private status endpoints and token isolation passed");
 '
 docker exec "$name" gosu node sh -c 'umask 077; printf fixture > /data/auth/smoke-fixture; test ! -r /data/auth/.byon-vault'
-docker exec "$name" gosu byon sh -c 'test ! -r /data/auth/smoke-fixture && test ! -r /data/auth && test -w /data/auth/.byon-vault'
+docker exec "$name" gosu byon sh -c 'test ! -r /data/auth/smoke-fixture && test ! -r /data/auth && test ! -r /data/auth/lost+found && test -w /data/auth/.byon-vault'
 echo "Distinct child filesystem permissions passed"
+echo "Private empty lost+found compatibility passed"

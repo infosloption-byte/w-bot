@@ -21,7 +21,15 @@ init_byon() {
   chmod 0700 "$vault" || return 1
   # Reject any shared records that could be read by the other UID or are
   # symlinks. Do not print filenames or change their permissions.
-  unsafe=$(find /data/auth -mindepth 1 -path "$vault" -prune -o \( -type l -o -perm /077 -o ! -user node \) -print -quit) || return 1
+  # Allow only an empty, private, root-owned filesystem recovery directory.
+  recovery=/data/auth/lost+found
+  if [ -e "$recovery" ] || [ -L "$recovery" ]; then
+    [ ! -L "$recovery" ] && [ -d "$recovery" ] || return 1
+    [ "$(stat -c '%u:%g:%a' "$recovery")" = "0:0:700" ] || return 1
+    recovered=$(find "$recovery" -mindepth 1 -print -quit) || return 1
+    [ -z "$recovered" ] || return 1
+  fi
+  unsafe=$(find /data/auth -mindepth 1 \( -path "$vault" -o -path "$recovery" \) -prune -o \( -type l -o -perm /077 -o ! -user node \) -print -quit) || return 1
   [ -z "$unsafe" ] || return 1
   # BYON can traverse the parent but cannot list or read the shared files.
   chown --no-dereference node:byon /data/auth || return 1
