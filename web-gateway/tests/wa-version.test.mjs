@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {parseWebVersion, resolveWebVersion, versionSource} from "../wa-version.mjs";
+import {parseWebVersion, resolveWebVersion, versionSource, versionFailure} from "../wa-version.mjs";
 
 test("live version discovery is opt-in and preserves legacy default",()=>{
   assert.equal(versionSource({}),"bundled");
@@ -38,4 +38,20 @@ test("socket uses current revision and stops after repeated version rejection",a
   assert.ok(s.includes('consecutiveVersionRejections >= 3'));
   assert.ok(s.includes('lastConnectionPhase = "web_version_rejected"'));
   assert.ok(s.includes('lastConnectionPhase = "web_version_unavailable"'));
+});
+
+test("accepts escaped client_revision quotes used by upstream service-worker metadata",()=>{
+  assert.deepEqual(parseWebVersion(String.raw`{\"client_revision\":1056653580}`),[2,3000,1056653580]);
+  assert.throws(()=>parseWebVersion(String.raw`{\"client_revision\":1056653580} {"client_revision":1056653581}`));
+});
+test("safe diagnostic codes distinguish HTTP errors, missing revisions and timeouts",async()=>{
+  await assert.rejects(resolveWebVersion(async()=>new Response("private response body",{status:403})),e=>{
+    assert.deepEqual(versionFailure(e),{reason:"HTTP_ERROR",httpStatus:403});
+    return true;
+  });
+  await assert.rejects(resolveWebVersion(async()=>new Response("no metadata")),e=>{
+    assert.deepEqual(versionFailure(e),{reason:"REVISION_NOT_FOUND",httpStatus:null});
+    return true;
+  });
+  assert.deepEqual(versionFailure(new DOMException("private detail","TimeoutError")),{reason:"TIMEOUT",httpStatus:null});
 });

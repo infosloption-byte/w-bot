@@ -8,13 +8,26 @@ export function versionSource(env = process.env) {
   return mode;
 }
 
+class VersionLookupError extends Error {
+  constructor(code, status = null) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function versionFailure(error) {
+  if (error instanceof VersionLookupError) return { reason: error.code, httpStatus: error.status };
+  return { reason: error?.name === "TimeoutError" || error?.name === "AbortError" ? "TIMEOUT" : "NETWORK_OR_REDIRECT", httpStatus: null };
+}
+
 export function parseWebVersion(script) {
-  const matches = [...script.matchAll(/"client_revision"\s*:\s*(\d+)\b/g)];
+  const matches = [...script.matchAll(/\\?"client_revision\\?"\s*:\s*(\d+)\b/g)];
   const revisions = new Set(matches.map(match => Number(match[1])));
-  if (revisions.size !== 1) throw new Error("Missing or ambiguous WhatsApp client revision");
+  if (revisions.size !== 1) throw new VersionLookupError(revisions.size ? "AMBIGUOUS_REVISION" : "REVISION_NOT_FOUND");
   const revision = [...revisions][0];
   if (!Number.isSafeInteger(revision) || revision < 1000000000 || revision > 2147483647) {
-    throw new Error("Invalid WhatsApp client revision");
+    throw new VersionLookupError("INVALID_REVISION");
   }
   return [2, 3000, revision];
 }
@@ -25,7 +38,10 @@ export async function resolveWebVersion(fetcher = fetch) {
     redirect: "error",
     headers: { "cache-control": "no-cache" }
   });
-  if (!response.ok || !response.body) throw new Error("WhatsApp version metadata unavailable");
+  if (!response.ok || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    throw new VersionLookupError(!response.ok ? "HTTP_ERROR" : "EMPTY_RESPONSE", response.status);
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let script = "", bytes = 0;
@@ -34,7 +50,7 @@ export async function resolveWebVersion(fetcher = fetch) {
       const {done, value} = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maxBytes) throw new Error("WhatsApp version metadata too large");
+      if (bytes > maxBytes) throw new VersionLookupError("RESPONSE_TOO_LARGE");
       script += decoder.decode(value, {stream:true});
     }
     script += decoder.decode();

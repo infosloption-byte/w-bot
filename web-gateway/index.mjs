@@ -4,7 +4,7 @@ import qrcode from "qrcode-terminal";
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { gatewayRuntime, verifyAuthDirectory } from "./runtime.mjs";
-import { versionSource, resolveWebVersion } from "./wa-version.mjs";
+import { versionSource, resolveWebVersion, versionFailure } from "./wa-version.mjs";
 import { isGroupJid, extractLiveMessage, isPairingPhoneNumber, buildQuotedMessage, isVerifiedGroupAdmin, senderJidCandidates, parseActivationCommand, diagnoseIncomingGroupMessage, classifyActivationText } from "./validation.mjs";
 
 process.umask(0o077);
@@ -27,6 +27,7 @@ let connected = false;
 let reconnectCount = 0;
 let consecutiveVersionRejections = 0;
 let activeWebVersion = null;
+let webVersionFailure = null;
 let manuallyLoggedOut = false;
 let reconnectTimer = null;
 let lastDisconnectCode = null;
@@ -157,11 +158,18 @@ async function connect() {
     lastConnectionPhase = "checking_web_version";
     try {
       activeWebVersion = await resolveWebVersion();
+      webVersionFailure = null;
       console.info("WhatsApp Web version resolved:", activeWebVersion.join("."));
-    } catch {
+    } catch (error) {
       activeWebVersion = null;
+      webVersionFailure = versionFailure(error);
       lastConnectionPhase = "web_version_unavailable";
-      console.warn("WhatsApp Web version lookup failed; retrying in 60 seconds without using a stale version.");
+      console.warn("WhatsApp Web version lookup failed:", webVersionFailure);
+      if ([401,403,405].includes(webVersionFailure.httpStatus)) {
+        console.warn("Version metadata request refused; stopping automatic connection attempts.");
+        return;
+      }
+      console.warn("Retrying in 60 seconds without using a stale version.");
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(() => { void connect().catch(() => console.error("Reconnect failed")); }, 60_000);
       return;
@@ -283,7 +291,7 @@ console.info("W-Bot authentication storage is writable.");
 createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, { error: "Unauthorized" });
   if (req.method === "GET" && req.url === "/status") {
-    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase, dryRun: runtime.dryRun, connectEnabled: runtime.connectEnabled, versionSource: webVersionSource, webVersion: activeWebVersion });
+    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase, dryRun: runtime.dryRun, connectEnabled: runtime.connectEnabled, versionSource: webVersionSource, webVersion: activeWebVersion, webVersionFailure });
   }
   if (req.method === "GET" && req.url === "/groups") {
     if (!connected || !socket) return json(res, 503, { error: "Disconnected" });
