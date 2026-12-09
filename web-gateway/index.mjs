@@ -3,6 +3,7 @@ import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
+import { gatewayRuntime, verifyAuthDirectory } from "./runtime.mjs";
 import { isGroupJid, extractLiveMessage, isPairingPhoneNumber, buildQuotedMessage, isVerifiedGroupAdmin, senderJidCandidates, parseActivationCommand, diagnoseIncomingGroupMessage, classifyActivationText } from "./validation.mjs";
 
 process.umask(0o077);
@@ -12,6 +13,7 @@ const directory = process.env.WEB_AUTH_DIR || "/data/auth";
 const port = Number(process.env.PORT || "9029");
 const pairingPhone = process.env.WEB_PAIRING_PHONE_NUMBER?.trim() || "";
 const activationDebug = process.env.WEB_ACTIVATION_DEBUG === "true";
+const runtime = gatewayRuntime();
 if (token.length < 32) throw new Error("WEB_GATEWAY_TOKEN must be at least 32 characters");
 if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error("Invalid port");
 if (pairingPhone && !isPairingPhoneNumber(pairingPhone)) {
@@ -24,7 +26,7 @@ let reconnectCount = 0;
 let manuallyLoggedOut = false;
 let reconnectTimer = null;
 let lastDisconnectCode = null;
-let lastConnectionPhase = "starting";
+let lastConnectionPhase = runtime.connectEnabled ? "starting" : "pairing_disabled";
 
 function authorized(req) {
   const authorization = req.headers.authorization || "";
@@ -132,7 +134,8 @@ async function activateCustomerGroup(ws, originalMessage, incoming, code) {
       ? "✅ W-Bot activated for this group. Manage languages and status from your W-Bot dashboard."
       : "⚠️ W-Bot activation was not completed. Check the code, expiry and group ownership in your dashboard.";
     try {
-      await ws.sendMessage(incoming.groupId, { text }, { quoted: originalMessage });
+      if (!runtime.dryRun) await ws.sendMessage(incoming.groupId, { text }, { quoted: originalMessage });
+      else console.info("Dry run: group activation reply suppressed.");
     } catch {
       console.warn("Group activation result could not be sent to WhatsApp group");
     }
@@ -145,7 +148,7 @@ async function activateCustomerGroup(ws, originalMessage, incoming, code) {
 }
 
 async function connect() {
-  if (manuallyLoggedOut) return;
+  if (!runtime.connectEnabled || manuallyLoggedOut) return;
   const { state, saveCreds } = await useMultiFileAuthState(directory);
   const ws = makeWASocket({
     auth: state,
@@ -245,10 +248,14 @@ async function connect() {
   });
 }
 
+// Fail startup rather than accidentally run with unusable session storage.
+try { await verifyAuthDirectory(directory); }
+catch { throw new Error("Gateway authentication directory is not writable"); }
+console.info("W-Bot authentication storage is writable.");
 createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, { error: "Unauthorized" });
   if (req.method === "GET" && req.url === "/status") {
-    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase });
+    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase, dryRun: runtime.dryRun, connectEnabled: runtime.connectEnabled });
   }
   if (req.method === "GET" && req.url === "/groups") {
     if (!connected || !socket) return json(res, 503, { error: "Disconnected" });
@@ -260,6 +267,7 @@ createServer(async (req, res) => {
     } catch { return json(res, 503, { error: "Group discovery failed" }); }
   }
   if (req.method !== "POST" || req.url !== "/send") return json(res, 404, { error: "Not found" });
+  if (runtime.dryRun) return json(res, 409, { error: "Gateway dry run: sending disabled" });
   if (!connected || !socket) return json(res, 503, { error: "Disconnected" });
   try {
     const input = await bodyJson(req);
@@ -282,7 +290,8 @@ createServer(async (req, res) => {
   } catch {
     return json(res, 502, { error: "Unable to send message" });
   }
-}).listen(port, "0.0.0.0", () => {
+}).listen(port, runtime.host, () => {
   console.log("W-Bot Web gateway private HTTP service started on port", port);
 });
-void connect().catch(() => console.error("Initial Web gateway connection failed"));
+if (runtime.connectEnabled) void connect().catch(() => console.error("Initial Web gateway connection failed"));
+else console.info("WhatsApp connection disabled for infrastructure testing.");
