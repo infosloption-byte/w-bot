@@ -39,6 +39,9 @@ const schema = z.object({
   ALERTS_GEMINI_MODEL: z.string().regex(/^gemini-[a-zA-Z0-9.-]+$/).optional(),
   GEMINI_MODEL: z.string().regex(/^gemini-[a-zA-Z0-9.-]+$/).default("gemini-3.5-flash-lite"),
   GEMINI_THINKING_LEVEL: z.enum(["minimal", "low", "medium", "high"]).default("minimal"),
+  GEMINI_PILOT_GROUP_ID: z.string().regex(/^c[a-z0-9]{18,35}$/).optional(),
+  GEMINI_PILOT_CONNECTION_ID: z.string().regex(/^c[a-z0-9]{18,35}$/).optional(),
+  GEMINI_PILOT_NOT_BEFORE: z.string().datetime().optional(),
   TRANSLATION_PROVIDER: z.enum(["mock", "google", "gemini"]).default("mock"),
   DRY_RUN: z.enum(["true", "false"]).default("true"),
   PORT: z.coerce.number().int().min(1).max(65535).default(9028),
@@ -68,6 +71,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   }
   if (cfg.TRANSLATION_PROVIDER === "gemini" && !cfg.GEMINI_API_KEY?.trim()) {
     throw new Error("GEMINI_API_KEY required for gemini provider");
+  }
+  const pilotFields = [cfg.GEMINI_PILOT_GROUP_ID, cfg.GEMINI_PILOT_CONNECTION_ID, cfg.GEMINI_PILOT_NOT_BEFORE];
+  const pilotConfigured = pilotFields.every(Boolean);
+  if (pilotFields.some(Boolean) && !pilotConfigured) {
+    throw new Error("Gemini pilot requires group ID, connection ID and UTC start time");
+  }
+  if (cfg.PORTAL_PROXY_TOKEN && cfg.TRANSLATION_PROVIDER === "gemini" && !pilotConfigured) {
+    throw new Error("Cloud Gemini requires an explicitly authorized pilot group");
+  }
+  if (pilotConfigured && cfg.DRY_RUN !== "true") {
+    throw new Error("Gemini pilot requires dry-run delivery");
   }
   if (cfg.WEB_GATEWAY_ENABLED === "true" && (!cfg.WEB_GATEWAY_TOKEN || cfg.WEB_GATEWAY_TOKEN.length < 32)) {
     throw new Error("WEB_GATEWAY_TOKEN of at least 32 characters required when Web gateway enabled");

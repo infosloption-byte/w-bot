@@ -2,10 +2,11 @@ import { MessageStatus } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import type { Config } from "./config.js";
 import { configuredLanguages, loadEnabledLanguages, normalizeLanguageCode, translationTargets } from "./languages.js";
-import { GoogleTranslationError, type TranslationProvider } from "./translation.js";
+import { GoogleTranslationError, mockProvider, type TranslationProvider } from "./translation.js";
 import { GeminiApiError } from "./gemini.js";
 import { sendGatewayText, GatewayUnavailableError } from "./gateways.js";
 import { connectionTypeAllowed } from "./byon-shared.js";
+import { pilotAllowsGemini } from "./translation-pilot.js";
 
 const MAX_ATTEMPTS = 3;
 
@@ -104,15 +105,18 @@ export async function processPending(prisma: PrismaClient, provider: Translation
       if (output === null) {
         const translationStarted = Date.now();
         const results: Record<string, string> = {};
-        if (provider.translateBatch) {
+        // Keep all other groups and older queued jobs on the local mock provider.
+        const selectedProvider = cfg.GEMINI_PILOT_GROUP_ID && cfg.TRANSLATION_PROVIDER === "gemini" &&
+          !(await pilotAllowsGemini(prisma, cfg, msg)) ? mockProvider() : provider;
+        if (selectedProvider.translateBatch) {
           // Gemini does language detection and all translations in ONE request.
-          const batch = await provider.translateBatch(msg.originalText, langs, names);
+          const batch = await selectedProvider.translateBatch(msg.originalText, langs, names);
           source = normalizeLanguageCode(batch.sourceLanguage);
           Object.assign(results, batch.translations);
         } else {
-          source = source || normalizeLanguageCode(await provider.detect(msg.originalText));
+          source = source || normalizeLanguageCode(await selectedProvider.detect(msg.originalText));
           for (const target of translationTargets(langs, source, allowed)) {
-            results[target] = await provider.translate(msg.originalText, source, target);
+            results[target] = await selectedProvider.translate(msg.originalText, source, target);
           }
         }
 
