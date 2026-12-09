@@ -22,3 +22,6 @@ jobs:
       - name: Build and type-check customer and platform portals
         working-directory: frontend
         run: npm run build
+      - name: Cloud proxy security and routing tests
+        working-directory: frontend
+        run: node --test cloud/*.test.mjs

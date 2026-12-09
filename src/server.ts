@@ -3,6 +3,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "./db.js";
 import { loadConfig } from "./config.js";
+import { installCloudIngress } from "./cloud-ingress.js";
 import { MAX_GROUP_LANGUAGES, normalizeLanguageCode, loadEnabledLanguages, defaultGroupLanguages, validateTargetLanguages } from "./languages.js";
 import { createTranslationProvider } from "./translation.js";
 import { extractGroupMessages, verifySignature } from "./whatsapp.js";
@@ -21,7 +22,8 @@ import { parseRequestJson } from "./json-body.js";
 import { checkGatewayHealth } from "./gateway-health.js";
 
 const cfg = loadConfig();
-const app = Fastify({ logger: { redact: ["req.headers.authorization", "req.headers.x-hub-signature-256"] }, bodyLimit: 256 * 1024 });
+const app = Fastify({ logger: { redact: ["req.headers.authorization", "req.headers.x-hub-signature-256", "req.headers.cookie", 'req.headers["x-wbot-proxy-token"]'] }, bodyLimit: 256 * 1024 });
+installCloudIngress(app, cfg);
 const provider = createTranslationProvider(cfg);
 registerPortalRoutes(app, prisma, cfg);
 registerByonPortalRoutes(app, prisma, cfg);
