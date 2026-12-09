@@ -22,6 +22,6 @@ test("pilot scope applies to explicit pairing, reconnect and bootstrap before ca
   const source=await readFile(new URL("../index.mjs",import.meta.url),"utf8");
   assert.ok(source.includes("const pilotScope = pilotConnectionScope()"));
   assert.ok(source.includes('if (!pilotScope.allows(id)) throw Error("Connection outside pilot scope")'));
-  assert.ok(source.includes('if (!pilotScope.allows(id)) return respond(res,403'));
+  assert.match(source, /if \(!pilotScope\.allows\(id\)\)\s*\{\s*console\.warn\("BYON explicit pairing rejected: outside pilot scope"\);\s*return respond\(res,403,\{error:"Connection outside pilot scope"\}\);\s*\}/);
   assert.ok(source.includes(".filter(id=>idValid(id)&&pilotScope.allows(id)).slice(0,maxSessions)"));
 });

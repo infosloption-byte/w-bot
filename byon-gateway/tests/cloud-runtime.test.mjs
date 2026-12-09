@@ -41,6 +41,6 @@ test("BYON connection, bootstrap and every outbound send respect safety switches
   assert.ok(s.includes('["send","notify"].includes(action)'));
   assert.ok(s.includes('await verifyVaultStorage(vaultRoot); await verifyKeyAccess(vaultProvider)'));
   assert.ok(s.includes('await resolveWebVersion()'));
-  assert.ok(s.includes('const store = encryptedAuth'));
+  assert.match(s, /store\s*=\s*encryptedAuth\s*\?\s*await openSessionVault\(vaultRoot, id, vaultProvider, \{ allowCreate: allowNew \}\)/);
   assert.ok(s.includes('join(encryptedAuth ? vaultRoot : authRoot'));
 });
