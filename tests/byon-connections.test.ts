@@ -435,3 +435,56 @@ test("direct Translation selection rejects another tenant's connection",async()=
     assert.equal(r.statusCode,404);
   } finally {await app.close();}
 });
+
+// A definitive start rejection must not leave the customer stuck in PAIRING.
+test("rejected pilot pairing restores prior status using a conditional update", async () => {
+  const id = "cktb92lxp000007n3qux1329d";
+  const updatedAt = new Date();
+  let restored = false;
+  const db = {
+    portalSession: { findUnique: async () => session },
+    whatsAppConnectionPolicy: { findUnique: async () => ({
+      customerNumbersEnabled: true, businessEnabled: true, personalEnabled: true
+    }) },
+    customerWhatsAppConnection: {
+      findFirst: async () => ({ id, kind: "BUSINESS", status: "CREATED", active: true }),
+      update: async () => ({ updatedAt }),
+      updateMany: async (args: unknown) => {
+        assert.deepEqual(args, {
+          where: { id, active: true, status: "PAIRING", updatedAt },
+          data: { status: "CREATED" }
+        });
+        restored = true; return { count: 1 };
+      }
+    }
+  } as unknown as PrismaClient;
+  const old = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{"error":"Connection outside pilot scope"}', {status:403});
+  const app = Fastify(); registerByonPortalRoutes(app, db, cfg);
+  try {
+    const response = await app.inject({method:"POST",url:"/portal/api/connections/"+id+"/pair",
+      headers:userHeaders,payload:{}});
+    assert.equal(response.statusCode,403);
+    assert.equal(restored,true);
+    assert.match(response.json().error,/not authorized/);
+  } finally { globalThis.fetch=old; await app.close(); }
+});
+test("unavailable gateway does not display a stale pending QR session", async () => {
+  const id = "cktb92lxp000007n3qux1329d";
+  const db = {
+    portalSession: { findUnique: async () => session },
+    customerWhatsAppConnection: { findFirst: async () => ({
+      id, kind:"BUSINESS", status:"PAIRING", label:"Test", phoneLast4:null
+    }) }
+  } as unknown as PrismaClient;
+  const old=globalThis.fetch;
+  globalThis.fetch=async()=>new Response('{"error":"Session unavailable"}',{status:503});
+  const app=Fastify(); registerByonPortalRoutes(app,db,cfg);
+  try {
+    const response=await app.inject({method:"GET",url:"/portal/api/connections/"+id+"/status",headers:userHeaders});
+    assert.equal(response.statusCode,200);
+    assert.equal(response.json().connection.status,"DISCONNECTED");
+    assert.equal(response.json().qrDataUrl,null);
+    assert.equal(response.json().pairingCode,null);
+  } finally { globalThis.fetch=old; await app.close(); }
+});
