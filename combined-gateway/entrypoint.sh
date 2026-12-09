@@ -5,24 +5,36 @@ umask 077
 # Never recursively chown or move the live session.
 [ "$(id -u)" = "0" ] || { echo "Combined supervisor requires startup privileges" >&2; exit 1; }
 [ ! -L /data ] && [ ! -L /data/auth ] && [ -d /data/auth ] || exit 1
-# Root-owned mount check before any modification. No ephemeral auth fallback.
 awk '$5 == "/data/auth" {found=1} END {exit !found}' /proc/self/mountinfo || {
   echo "Existing gateway auth volume missing" >&2; exit 1;
 }
-if [ "${COMBINED_BYON_ENABLED:-false}" = "true" ]; then
+init_byon() {
   vault=/data/auth/.byon-vault
-  # Do not follow a symlink or overwrite another owner's existing directory.
-  [ ! -L "$vault" ] || exit 1
+  [ ! -L "$vault" ] || return 1
   if [ ! -e "$vault" ]; then
-    mkdir -m 0700 "$vault"
-    chown byon:byon "$vault"
+    mkdir -m 0700 "$vault" || return 1
+    chown byon:byon "$vault" || return 1
   fi
-  [ -d "$vault" ] && [ "$(stat -c %u "$vault")" = "$(id -u byon)" ] || exit 1
-  chmod 0700 "$vault"
+  [ -d "$vault" ] && [ "$(stat -c %u "$vault")" = "$(id -u byon)" ] || return 1
+  chmod 0700 "$vault" || return 1
+  # Reject any shared records that could be read by the other UID or are
+  # symlinks. Do not print filenames or change their permissions.
+  unsafe=$(find /data/auth -mindepth 1 -path "$vault" -prune -o \( -type l -o -perm /077 -o ! -user node \) -print -quit) || return 1
+  [ -z "$unsafe" ] || return 1
   # BYON can traverse the parent but cannot list or read the shared files.
-  chown --no-dereference node:byon /data/auth
-  chmod 0710 /data/auth
-else
+  chown --no-dereference node:byon /data/auth || return 1
+  chmod 0710 /data/auth || return 1
+}
+case "${COMBINED_BYON_ENABLED:-false}" in
+  true)
+    if ! init_byon; then
+      echo "BYON storage isolation preflight failed; starting shared gateway only" >&2
+      export COMBINED_BYON_ENABLED=false
+    fi ;;
+  false) ;;
+  *) echo "Invalid COMBINED_BYON_ENABLED" >&2; exit 1 ;;
+esac
+if [ "${COMBINED_BYON_ENABLED:-false}" != "true" ]; then
   chown --no-dereference node:node /data/auth
   chmod 0700 /data/auth
 fi
