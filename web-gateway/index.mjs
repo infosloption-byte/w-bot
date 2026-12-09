@@ -4,6 +4,7 @@ import qrcode from "qrcode-terminal";
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { gatewayRuntime, verifyAuthDirectory } from "./runtime.mjs";
+import { versionSource, resolveWebVersion } from "./wa-version.mjs";
 import { isGroupJid, extractLiveMessage, isPairingPhoneNumber, buildQuotedMessage, isVerifiedGroupAdmin, senderJidCandidates, parseActivationCommand, diagnoseIncomingGroupMessage, classifyActivationText } from "./validation.mjs";
 
 process.umask(0o077);
@@ -14,6 +15,7 @@ const port = Number(process.env.PORT || "9029");
 const pairingPhone = process.env.WEB_PAIRING_PHONE_NUMBER?.trim() || "";
 const activationDebug = process.env.WEB_ACTIVATION_DEBUG === "true";
 const runtime = gatewayRuntime();
+const webVersionSource = versionSource();
 if (token.length < 32) throw new Error("WEB_GATEWAY_TOKEN must be at least 32 characters");
 if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error("Invalid port");
 if (pairingPhone && !isPairingPhoneNumber(pairingPhone)) {
@@ -23,6 +25,8 @@ if (pairingPhone && !isPairingPhoneNumber(pairingPhone)) {
 let socket = null;
 let connected = false;
 let reconnectCount = 0;
+let consecutiveVersionRejections = 0;
+let activeWebVersion = null;
 let manuallyLoggedOut = false;
 let reconnectTimer = null;
 let lastDisconnectCode = null;
@@ -149,9 +153,24 @@ async function activateCustomerGroup(ws, originalMessage, incoming, code) {
 
 async function connect() {
   if (!runtime.connectEnabled || manuallyLoggedOut) return;
+  if (webVersionSource === "live") {
+    lastConnectionPhase = "checking_web_version";
+    try {
+      activeWebVersion = await resolveWebVersion();
+      console.info("WhatsApp Web version resolved:", activeWebVersion.join("."));
+    } catch {
+      activeWebVersion = null;
+      lastConnectionPhase = "web_version_unavailable";
+      console.warn("WhatsApp Web version lookup failed; retrying in 60 seconds without using a stale version.");
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => { void connect().catch(() => console.error("Reconnect failed")); }, 60_000);
+      return;
+    }
+  }
   const { state, saveCreds } = await useMultiFileAuthState(directory);
   const ws = makeWASocket({
     auth: state,
+    ...(activeWebVersion ? { version: activeWebVersion } : {}),
     logger: pino({ level: "silent" }),
     browser: Browsers.windows("Chrome"),
     markOnlineOnConnect: false,
@@ -189,6 +208,7 @@ async function connect() {
       lastDisconnectCode = null;
       lastConnectionPhase = "connected";
       reconnectCount = 0;
+      consecutiveVersionRejections = 0;
       console.log("W-Bot Web gateway connected.");
     }
     if (connection === "close") {
@@ -212,6 +232,14 @@ async function connect() {
         lastConnectionPhase = "replaced";
         console.error("Session replaced by another Web client (440); stop duplicate connections before restarting.");
         return;
+      }
+      if (webVersionSource === "live") {
+        consecutiveVersionRejections = code === 405 ? consecutiveVersionRejections + 1 : 0;
+        if (consecutiveVersionRejections >= 3) {
+          lastConnectionPhase = "web_version_rejected";
+          console.error("WhatsApp rejected the current client version three times. Connection attempts stopped; review compatibility before restarting.");
+          return;
+        }
       }
       reconnectCount++;
       const delayMs = code === DisconnectReason.restartRequired
@@ -255,7 +283,7 @@ console.info("W-Bot authentication storage is writable.");
 createServer(async (req, res) => {
   if (!authorized(req)) return json(res, 401, { error: "Unauthorized" });
   if (req.method === "GET" && req.url === "/status") {
-    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase, dryRun: runtime.dryRun, connectEnabled: runtime.connectEnabled });
+    return json(res, 200, { connected, loggedOut: manuallyLoggedOut, disconnectCode: lastDisconnectCode, phase: lastConnectionPhase, dryRun: runtime.dryRun, connectEnabled: runtime.connectEnabled, versionSource: webVersionSource, webVersion: activeWebVersion });
   }
   if (req.method === "GET" && req.url === "/groups") {
     if (!connected || !socket) return json(res, 503, { error: "Disconnected" });
