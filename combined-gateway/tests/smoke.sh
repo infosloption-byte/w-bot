@@ -1,23 +1,36 @@
 #!/bin/sh
 # Run against a freshly built image with a DISPOSABLE volume, never a live session.
 set -eu
+# Git Bash/MSYS must not rewrite Linux container paths for docker.exe.
+export MSYS_NO_PATHCONV=1
+export MSYS2_ARG_CONV_EXCL="*"
 image="${1:-wbot-combined:test}"
 name="wbot-combined-smoke-$$"
 volume="$name-volume"
 cleanup() {
+  result=$?
+  trap - EXIT
+  if [ "$result" -ne 0 ]; then
+    echo "Combined smoke test failed; disposable container diagnostics:" >&2
+    docker inspect --format 'State={{json .State}} Mounts={{json .Mounts}}' "$name" >&2 || true
+    docker logs --tail 80 "$name" >&2 || true
+  fi
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
+  exit "$result"
 }
 trap cleanup EXIT
 docker volume create "$volume" >/dev/null
 # All these secrets are disposable fixtures. No outbound network or WA pairing.
-docker run -d --name "$name" --network none -v "$volume:/data/auth" \
+docker run -d --name "$name" --network none --mount "type=volume,source=$volume,target=/data/auth" \
   -e WEB_CONNECT_ENABLED=false -e WEB_DRY_RUN=true \
   -e WEB_GATEWAY_TOKEN=shared-test-token-0000000000000000000000 \
   -e COMBINED_BYON_ENABLED=true -e BYON_CONNECT_ENABLED=false -e BYON_DRY_RUN=true \
   -e BYON_GATEWAY_TOKEN=byon-test-token-000000000000000000000000 \
   -e BYON_VAULT_MASTER_KEY=1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef \
   "$image" >/dev/null
+mount_target=$(docker inspect --format '{{range .Mounts}}{{.Destination}}{{end}}' "$name")
+[ "$mount_target" = "/data/auth" ] || { echo "Unexpected test volume mount: $mount_target" >&2; exit 1; }
 docker exec "$name" node --input-type=module -e '
 import assert from "node:assert/strict";
 const wait=ms=>new Promise(r=>setTimeout(r,ms));

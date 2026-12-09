@@ -4,7 +4,9 @@ umask 077
 # Preserve existing shared auth files at their exact mount path.
 # Never recursively chown or move the live session.
 [ "$(id -u)" = "0" ] || { echo "Combined supervisor requires startup privileges" >&2; exit 1; }
-[ ! -L /data ] && [ ! -L /data/auth ] && [ -d /data/auth ] || exit 1
+[ ! -L /data ] && [ ! -L /data/auth ] && [ -d /data/auth ] || {
+  echo "Invalid combined gateway authentication directory" >&2; exit 1;
+}
 awk '$5 == "/data/auth" {found=1} END {exit !found}' /proc/self/mountinfo || {
   echo "Existing gateway auth volume missing" >&2; exit 1;
 }

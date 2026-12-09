@@ -34,6 +34,7 @@ COPY --from=byon /build/byon/*.mjs /app/byon/
 COPY --from=combined-tests /combined-tests-passed /app/combined-tests-passed
 COPY combined-gateway/environment.mjs combined-gateway/supervisor.mjs /app/combined/
 COPY --chmod=0755 combined-gateway/entrypoint.sh /usr/local/bin/combined-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/combined-entrypoint && sh -n /usr/local/bin/combined-entrypoint
 WORKDIR /app/combined
 EXPOSE 9029 9039
 ENTRYPOINT ["/usr/local/bin/combined-entrypoint"]
