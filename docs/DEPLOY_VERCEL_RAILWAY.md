@@ -16,3 +16,6 @@ Shared: root directory /web-gateway; config /deploy/railway/web-gateway.toml; pr
 
 ## Acceptance
 Check GitHub CI, all eight marketing pages, static assets, portal login/refresh/logout, platform independent gate + login/logout, direct API denial, tampered gate cookie rejection, cross-origin mutation rejection, dedicated W-Bot database connectivity and Eventa health/ready/login before proceeding. Test actual Vercel rewrites and cookie forwarding on the deployed branch. Verify gateway session persistence separately, then real Gemini and opted-in Smart Alerts. No DNS cutover or duplicate active WhatsApp session during the pilot.
+
+## Temporary public registration
+Set SAAS_PUBLIC_REGISTRATION=true on wbot-api to permit customer signup without a code. The public registration-policy endpoint returns only invitationRequired and is not cached. Keep the existing SAAS_SIGNUP_CODE for immediate rollback: set SAAS_PUBLIC_REGISTRATION=false (or remove it) and redeploy. Existing accounts remain valid. Public signup is capped at 30 attempts per hour per API process in addition to the existing email limiter. This is for a short pilot, not a full anti-abuse solution; enable email verification and stronger persistent rate limiting before general launch. No change to platform login, feature entitlements or group consent.

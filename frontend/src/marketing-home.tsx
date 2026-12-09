@@ -116,7 +116,7 @@ export function Translation() {
         <div><Icon name="check-circle" size={20}/><span>Manage usage in one workspace</span></div>
       </div>
     </div></section>
-    <Cta title="Help everyone stay in the conversation." description="Explore group Translation with an invite-only W-Bot workspace."/>
+    <Cta title="Help everyone stay in the conversation." description="Explore group Translation with a W-Bot pilot workspace."/>
   </>;
 }
 export function Alerts() {
@@ -163,6 +163,6 @@ export function Alerts() {
         <small>Illustrative message. Matching may be imperfect and private sender numbers may be unavailable.</small>
       </div>
     </div></section>
-    <Cta title="Don't miss the messages that matter." description="Smart Alerts is a separately licensed feature, available through W-Bot's invite-only pilot."/>
+    <Cta title="Don't miss the messages that matter." description="Smart Alerts is a separately licensed feature, available through W-Bot's technical pilot."/>
   </>;
 }
