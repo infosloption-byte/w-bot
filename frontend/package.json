@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5176",
-    "build": "tsc --noEmit && vite build && npm run test:responsive",
-    "test:responsive": "node --test tests/*.test.mjs"
+    "build": "tsc --noEmit && vite build && npm run test:responsive && node cloud/prepare-static.mjs",
+    "test:responsive": "node --test tests/*.test.mjs",
+    "build:vercel": "npm run build && node cloud/prepare-static.mjs --force"
   },
   "dependencies": {
     "react": "^19.1.1",

@@ -8,6 +8,7 @@ COPY nginx.conf Dockerfile ./
 RUN npm install --no-audit --no-fund
 COPY src ./src
 COPY tests ./tests
+COPY cloud ./cloud
 RUN npm run build
 
 FROM nginx:1.27-alpine

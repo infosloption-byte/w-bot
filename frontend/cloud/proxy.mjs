@@ -32,6 +32,8 @@ function gateChallenge() {
 export async function handleCloudRequest(request, env, fetcher) {
   const url = new URL(request.url);
   const p = url.pathname;
+  // Vercel static output uses directory index files; normalize only page URLs.
+  const pagePaths = new Set(["/portal", "/portal/platform", "/translation", "/smart-alerts", "/pricing", "/how-it-works", "/faq", "/trust", "/contact"]);
   // Do not allow aliases that could bypass the platform access layer.
   if (/%(?:2f|5c|2e|25)/i.test(p) || p.includes("//") || p.includes("\\")) return json(404,"Not found");
   if (/^\/(?:platform(?:\.html)?(?:\/|$)|portal\/platform\.html(?:\/|$)|marketing(?:\/|$))/i.test(p))
@@ -42,12 +44,19 @@ export async function handleCloudRequest(request, env, fetcher) {
   if (/^\/portal\/(?:api\/platform|platform)(?:\/|$)/i.test(p) && !platformApi && !platform)
     return json(404,"Not found");
   if (p === "/portal/api") return json(404,"Not found");
-  if (!api && !platform) return null;
+  if (!api && !platform) {
+    if (pagePaths.has(p)) return new Response(null,{status:308,headers:{Location:p+"/"+url.search}});
+    return null;
+  }
 
   let canonical;
-  try { canonical = new URL(env.WBOT_PORTAL_ORIGIN); } catch { return json(503,"Portal not configured"); }
-  if (canonical.protocol !== "https:" || url.origin !== canonical.origin ||
-      !env.WBOT_PROXY_TOKEN || env.WBOT_PROXY_TOKEN.length < 32) return json(503,"Portal not configured");
+  try { canonical = new URL(env.WBOT_PORTAL_ORIGIN?.trim()); } catch { return json(503,"Portal not configured: check WBOT_PORTAL_ORIGIN"); }
+  if (canonical.protocol !== "https:" || canonical.username || canonical.password ||
+      canonical.pathname !== "/" || canonical.search || canonical.hash)
+    return json(503,"Portal not configured: WBOT_PORTAL_ORIGIN must be an HTTPS origin");
+  if (url.origin !== canonical.origin) return json(503,"Portal not configured: request origin does not match WBOT_PORTAL_ORIGIN");
+  if (!env.WBOT_PROXY_TOKEN || env.WBOT_PROXY_TOKEN.length < 32)
+    return json(503,"Portal not configured: check WBOT_PROXY_TOKEN");
   const origin = request.headers.get("origin");
   if (origin && origin !== canonical.origin) return json(403,"Cross-origin request rejected");
   if (platform || platformApi) {
@@ -62,7 +71,10 @@ export async function handleCloudRequest(request, env, fetcher) {
       }
     }
   }
-  if (!api) return null;
+  if (!api) {
+    if (p === "/portal/platform") return new Response(null,{status:308,headers:{...noStore,Location:p+"/"+url.search}});
+    return null;
+  }
 
   if (!["GET","HEAD","POST","PATCH","PUT","DELETE"].includes(request.method)) return json(405,"Method not allowed");
   if (p.includes("%")) return json(404,"Not found");
