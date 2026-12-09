@@ -1,0 +1,43 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { lstat, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+function flag(env, key, fallback) {
+  const value = env[key];
+  if (value === undefined) return fallback;
+  if (value !== "true" && value !== "false") throw Error("Invalid " + key);
+  return value === "true";
+}
+export function byonRuntime(env = process.env) {
+  const cloud = flag(env, "BYON_CLOUD_MODE", false);
+  const mode = env.BYON_AUTH_MODE || "legacy";
+  const host = env.BYON_BIND_HOST || (cloud ? "::" : "0.0.0.0");
+  const versionSource = env.BYON_VERSION_SOURCE || (cloud ? "live" : "bundled");
+  if (!["0.0.0.0", "::"].includes(host)) throw Error("Invalid BYON_BIND_HOST");
+  if (!["live","bundled"].includes(versionSource)) throw Error("Invalid BYON_VERSION_SOURCE");
+  if (cloud && (mode !== "kms" || (env.BYON_VAULT_DIR || "/data/vault") !== "/data/vault" ||
+      (env.BYON_AUTH_DIR || "/data/auth") !== "/data/auth")) throw Error("Cloud BYON requires the encrypted vault mount");
+  return {cloud,host,versionSource,connectEnabled:flag(env,"BYON_CONNECT_ENABLED",!cloud),
+    dryRun:flag(env,"BYON_DRY_RUN",cloud)};
+}
+export async function verifyVaultStorage(root) {
+  const st=await lstat(root);
+  if (!st.isDirectory() || st.isSymbolicLink() || (st.mode & 0o077)) throw Error("Vault mount must be private");
+  const probe=await mkdtemp(join(root,".wbot-write-"));
+  try { await writeFile(join(probe,"probe"),"ok",{mode:0o600,flag:"wx"}); }
+  finally { await rm(probe,{recursive:true,force:true}); }
+}
+export async function verifyKmsAccess(provider) {
+  // A disposable opaque context; no customer credentials or records are written.
+  const id="c"+randomBytes(12).toString("hex");
+  let generated, unwrapped;
+  try {
+    generated=await provider.generate(id);
+    unwrapped=await provider.unwrap(id,generated.wrapped);
+    if (generated.plaintext.length!==32 || unwrapped.length!==32 ||
+      !timingSafeEqual(generated.plaintext,unwrapped)) throw Error("KMS preflight mismatch");
+  } finally {
+    generated?.plaintext.fill(0);
+    unwrapped?.fill(0);
+  }
+}
