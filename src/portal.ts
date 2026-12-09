@@ -20,7 +20,7 @@ const registration = z.object({
   email: z.string().trim().email().max(191).transform(x => x.toLowerCase()),
   password: z.string().min(12).max(128),
   workspace: z.string().trim().min(2).max(191),
-  inviteCode: z.string().min(24).max(200)
+  inviteCode: z.string().max(200).optional()
 }).strict();
 const login = z.object({
   email: z.string().trim().email().transform(x => x.toLowerCase()),
@@ -59,6 +59,10 @@ export function registerPortalRoutes(app: FastifyInstance, prisma: PrismaClient,
   if (!cfg.saasEnabled) return;
   registerAccountRoutes(app, prisma, cfg);
   app.get("/portal/api/plans", async () => getCatalog());
+  app.get("/portal/api/auth/registration-policy", async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { invitationRequired: cfg.SAAS_PUBLIC_REGISTRATION !== "true" };
+  });
 
   app.post("/portal/api/auth/register", async (request, reply) => {
     if (!requireMutationHeader(request, reply)) return;
@@ -66,11 +70,17 @@ export function registerPortalRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!allowAttempt("register:" + digest(data.email), 4, 3600_000)) {
       return reply.code(429).send({ error: "Too many signup attempts" });
     }
-    if (!safeCompare(data.inviteCode, cfg.SAAS_SIGNUP_CODE!)) {
+    if (cfg.SAAS_PUBLIC_REGISTRATION !== "true" &&
+        (!data.inviteCode || !safeCompare(data.inviteCode, cfg.SAAS_SIGNUP_CODE!))) {
       return reply.code(403).send({ error: "Invalid pilot invitation" });
     }
     if (cfg.SAAS_REQUIRE_EMAIL_VERIFICATION === "true" && !mailConfigured(cfg)) {
       return reply.code(503).send({ error: "Email verification is not available yet" });
+    }
+    // Bound new public account creation even if clients rotate email addresses.
+    // The proxy does not forward a trusted client IP. This pilot cap is per process.
+    if (cfg.SAAS_PUBLIC_REGISTRATION === "true" && !allowAttempt("public-register:global", 30, 3600_000)) {
+      return reply.code(429).send({ error: "Public signup is temporarily busy. Please try again later." });
     }
     const passwordHash = await hashPassword(data.password);
     let user: { id: string };
@@ -169,7 +179,7 @@ export function registerPortalRoutes(app: FastifyInstance, prisma: PrismaClient,
       limits: { groups: limits.groups, whatsappConnections: limits.whatsappConnections, unlimitedTextTranslations: true },
       subscription: { plan: limits.plan, status: limits.status, billingInterval: limits.billingInterval },
       botPhoneNumber: cfg.SAAS_BOT_NUMBER ?? null,
-      note: "Invite-only technical pilot; a linked WhatsApp bot is unofficial."
+      note: "Technical pilot; a linked WhatsApp bot is unofficial."
     };
   });
 

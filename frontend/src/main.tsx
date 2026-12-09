@@ -201,6 +201,8 @@ function App() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loginMode, setLoginMode] = useState<"login" | "signup" | "forgot">("login");
+  const [invitationRequired, setInvitationRequired] = useState(true);
+  const [registrationPolicyLoading, setRegistrationPolicyLoading] = useState(false);
   const [openTokenView, setOpenTokenView] = useState(Boolean(new URLSearchParams(window.location.search).get("token")));
   const [busy, setBusy] = useState(false);
   const [pendingDisconnect, setPendingDisconnect] = useState<Group | null>(null);
@@ -249,6 +251,18 @@ function App() {
     })();
   }, [refresh]);
 
+  useEffect(() => {
+    if (loginMode !== "signup") return;
+    let active = true;
+    setInvitationRequired(true);
+    setRegistrationPolicyLoading(true);
+    void api<{invitationRequired: boolean}>("/auth/registration-policy")
+      .then(policy => { if (active) setInvitationRequired(policy.invitationRequired !== false); })
+      .catch(() => { /* fail closed: keep the invitation field */ })
+      .finally(() => { if (active) setRegistrationPolicyLoading(false); });
+    return () => { active = false; };
+  }, [loginMode]);
+
   function report(message: string) { setNotice(message); setError(""); }
   function reportError(cause: unknown) {
     setError(cause instanceof Error ? cause.message : "Something went wrong");
@@ -260,6 +274,7 @@ function App() {
     setBusy(true);
     setError("");
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
+    if (loginMode === "signup" && registrationPolicyLoading) { setBusy(false); return; }
     try {
       if (loginMode === "forgot") {
         await portalRequest("/auth/forgot-password", { email: data.email });
@@ -342,13 +357,13 @@ function App() {
             <div className="preview-msg is-match"><b>Smart Alert match</b>Web design · Colombo · budget of at least 20,000 LKR</div>
           </div>
         </div>
-        <div className="auth-disclaimer">Invitation-only pilot · Unofficial WhatsApp Web connector · Group administrator consent required · <a href="/">Explore the W-Bot website</a></div>
+        <div className="auth-disclaimer">Technical pilot · Unofficial WhatsApp Web connector · Group administrator consent required · <a href="/">Explore the W-Bot website</a></div>
       </section>
       <section className="auth-panel">
         <div className="auth-box">
           <div className="eyebrow">CUSTOMER PORTAL</div>
           <h2>{loginMode === "login" ? "Welcome back" : loginMode === "forgot" ? "Reset your password" : "Create your workspace"}</h2>
-          <p className="muted">{loginMode === "login" ? "Sign in to manage translations and private group alerts." : loginMode === "forgot" ? "Enter your email to request a secure reset link." : "Start your invite-only W-Bot pilot."}</p>
+          <p className="muted">{loginMode === "login" ? "Sign in to manage translations and private group alerts." : loginMode === "forgot" ? "Enter your email to request a secure reset link." : invitationRequired ? "Start your invite-only W-Bot pilot." : "Create your W-Bot pilot workspace."}</p>
           {error && <div className="alert error" role="alert">{error}</div>}
           <form onSubmit={e => void submitAuth(e)} className="form">
             {loginMode === "signup" && <>
@@ -357,10 +372,11 @@ function App() {
             </>}
             <label>Email address<input name="email" type="email" required autoComplete="email" placeholder="you@company.com"/></label>
             {loginMode !== "forgot" && <label>Password<input name="password" type="password" required minLength={loginMode === "signup" ? 12 : 1} autoComplete={loginMode === "signup" ? "new-password" : "current-password"} placeholder={loginMode === "signup" ? "At least 12 characters" : "Your password"}/></label>}
-            {loginMode === "signup" && <label>Invitation code<input name="inviteCode" type="password" required placeholder="Provided by W-Bot"/></label>}
-            <button type="submit" disabled={busy} className="button primary">{busy ? "Working…" : loginMode === "login" ? "Sign in" : loginMode === "forgot" ? "Send reset link" : "Create workspace"}<Icon name="arrow" size={16}/></button>
+            {loginMode === "signup" && registrationPolicyLoading && <p className="muted" role="status">Checking registration availability…</p>}
+            {loginMode === "signup" && invitationRequired && !registrationPolicyLoading && <label>Invitation code<input name="inviteCode" type="password" required placeholder="Provided by W-Bot"/></label>}
+            <button type="submit" disabled={busy || (loginMode === "signup" && registrationPolicyLoading)} className="button primary">{busy ? "Working…" : loginMode === "login" ? "Sign in" : loginMode === "forgot" ? "Send reset link" : "Create workspace"}<Icon name="arrow" size={16}/></button>
           </form>
-          <div className="auth-switch">{loginMode === "login" ? "Invited to the pilot?" : "Already registered?"}{" "}
+          <div className="auth-switch">{loginMode === "login" ? "New to W-Bot?" : "Already registered?"}{" "}
             <button type="button" className="text-button" onClick={() => { setLoginMode(loginMode === "login" ? "signup" : "login"); setError(""); }}>{loginMode === "login" ? "Create an account" : "Sign in"}</button>
             {loginMode === "login" && <div style={{ marginTop: 16 }}>
               <button type="button" className="text-button" onClick={() => { setLoginMode("forgot"); setError(""); }}>Forgot password?</button>
@@ -479,7 +495,7 @@ function App() {
           </div>
           <div className="topbar-end">
             <ThemeToggle theme={themeControl.theme} onToggle={themeControl.toggle}/>
-            <div className="pill pilot"><span className="live-dot"/>Invite-only pilot</div>
+            <div className="pill pilot"><span className="live-dot"/>Technical pilot</div>
           </div>
         </header>
         <main className="workspace">

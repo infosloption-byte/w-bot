@@ -76,7 +76,7 @@ export function Pricing() {
         </ul>
         <Action href="/contact/">Enquire about {plan.name}</Action>
       </article>)}</div>
-      <p className="site-pricing-disclaimer">*Subject to fair-use, WhatsApp gateway availability, configured languages and translation-provider capacity. Commercial plan activation is operator-managed during the invite-only pilot; the prices above do not initiate a payment.</p>
+      <p className="site-pricing-disclaimer">*Subject to fair-use, WhatsApp gateway availability, configured languages and translation-provider capacity. Commercial plan activation is operator-managed during the technical pilot; the prices above do not initiate a payment.</p>
       <div className="site-separate-plan"><div>
         <span className="site-separate-plan-icon"><Icon name="sparkles" size={23}/></span>
         <div><h3>Smart Alerts is a separate subscription.</h3>
@@ -101,7 +101,7 @@ export function HowItWorks() {
       <Overview/>
     </section>
     <section className="site-section site-section-muted"><div className="site-container">
-      <SectionHeading tag="GETTING STARTED" title="From invitation to useful results."
+      <SectionHeading tag="GETTING STARTED" title="From registration to useful results."
         description="W-Bot's setup keeps account access, group authorization and feature controls explicit."/>
       <Steps/>
     </div></section>
@@ -135,7 +135,7 @@ const questions: Array<[string,string]> = [
   ["Can it show the original sender's number?", "When WhatsApp provides a verifiable sender phone number, W-Bot can show it separately from any contact typed in the message. Privacy-preserving identity IDs are not treated as phone numbers, and some sender numbers will be unavailable."],
   ["Are AI matches always correct?", "No. Smart Alerts uses probabilistic classification with evidence checks, but false positives and missed messages remain possible. Review the original message before acting."],
   ["Is W-Bot an official Meta WhatsApp partner?", "No. Customer-owned linked-device connections currently use an unofficial WhatsApp Web integration. Service availability may be affected by disconnections or WhatsApp account restrictions. Official Meta group functionality has separate eligibility constraints."],
-  ["How are subscriptions activated?", "W-Bot is currently invite-only. The published Translation tiers are informational; Platform Admin manages entitlements during the pilot. Self-service online payment checkout is not available yet."],
+  ["How are subscriptions activated?", "W-Bot is currently a technical pilot; registration may require an invitation. The published Translation tiers are informational; Platform Admin manages entitlements during the pilot. Self-service online payment checkout is not available yet."],
   ["What should I know about privacy?", "Only authorize groups whose participants have been appropriately informed. Group messages may be processed by configured translation or AI providers. Avoid processing confidential or sensitive material without an appropriate legal basis and permission."],
   ["Where can I manage my account?", "Sign in to the customer portal to manage WhatsApp connections, service access, groups, searches, match inbox and workspace settings."]
 ];
@@ -162,24 +162,24 @@ export function FAQ() {
 export function Contact() {
   return <>
     <PageHero tag="GET IN TOUCH" title={<>Let's make your groups <em>work smarter.</em></>}
-      description="W-Bot is currently offered as an invite-only technical pilot. Tell SL Options about your groups and the services you want to explore.">
+      description="W-Bot is currently offered as a technical pilot. Tell SL Options about your groups and the services you want to explore.">
       <IconCluster center="chat" label="Illustration: a conversation about your groups with SL Options"
-        items={[["groups","Your groups"],["target","Your use case"],["key","Pilot invitation"]]}/>
+        items={[["groups","Your groups"],["target","Your use case"],["key","Pilot access"]]}/>
     </PageHero>
     <section className="site-section site-container">
       <SectionHeading tag="WHAT HAPPENS NEXT" title="From first message to your first group."
-        description="A short, human process while W-Bot is an invite-only pilot."/>
+        description="A short, human process while W-Bot is a technical pilot."/>
       <Flow label="Pilot enquiry steps" nodes={[
         {icon:"chat",title:"Get in touch",text:"Use the SL Options contact page and describe your groups."},
         {icon:"target",title:"Discuss the fit",text:"We talk through your use case, capacity and authorization."},
-        {icon:"key",title:"Receive an invitation",text:"Invited customers get a code to create their workspace."},
+        {icon:"key",title:"Create your workspace",text:"Create your workspace in the customer portal; if invitations are required, use your provided code."},
         {icon:"phone",title:"Connect and configure",text:"Link WhatsApp, pick groups and switch on the services you need.",tone:"teal"}
       ]}/>
     </section>
     <section className="site-section site-container">
       <div className="site-contact-layout">
         <div className="site-contact-main">
-          <Eyebrow>REQUEST AN INVITATION</Eyebrow><h2>Start a conversation with SL Options.</h2>
+          <Eyebrow>REQUEST PILOT ACCESS</Eyebrow><h2>Start a conversation with SL Options.</h2>
           <p>We'll discuss your use case, the groups you're authorized to use, your expected capacity and which W-Bot feature fits your needs.</p>
           <a className="site-contact-external" href="https://sloptions.xyz/contact" target="_blank" rel="noopener noreferrer">
             <span className="site-contact-external-icon"><Icon name="chat" size={23}/></span>
@@ -191,8 +191,8 @@ export function Contact() {
           </span></div>
         </div>
         <aside className="site-contact-aside">
-          <div className="site-contact-card"><Icon name="phone" size={23}/><h3>Already invited?</h3>
-            <p>Log in with your existing W-Bot workspace account or use the invitation code provided to you.</p>
+          <div className="site-contact-card"><Icon name="phone" size={23}/><h3>Ready to get started?</h3>
+            <p>Log in with your existing W-Bot workspace account or create a workspace. If required, enter your invitation code.</p>
             <Action href="/portal/" secondary>Customer portal</Action>
           </div>
           <div className="site-contact-card"><Icon name="shield" size={23}/><h3>Before onboarding</h3>

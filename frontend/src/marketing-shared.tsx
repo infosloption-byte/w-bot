@@ -62,7 +62,7 @@ export function Footer() {
     <div className="site-footer-top">
       <div className="site-footer-brand"><Brand/>
         <p>Practical group translation and relevant message alerts, with clear control over the groups you authorize.</p>
-        <span className="site-footer-status"><Icon name="info" size={14}/> Invite-only technical pilot</span>
+        <span className="site-footer-status"><Icon name="info" size={14}/> Technical pilot</span>
       </div>
       <div className="site-footer-links">
         <div><strong>Platform</strong><a href="/translation/">Group Translation</a><a href="/smart-alerts/">Smart Alerts</a>
@@ -86,7 +86,7 @@ export function SectionHeading({ tag, title, description, center = false }: {
     <Eyebrow>{tag}</Eyebrow><h2>{title}</h2>{description && <p>{description}</p>}
   </div>;
 }
-export function Cta({ title = "A clearer way to work with your groups.", description = "Discuss your use case with our team. Access is invitation-based and each service is configured separately." }: {
+export function Cta({ title = "A clearer way to work with your groups.", description = "Discuss your use case with our team. Pilot access may require an invitation, and each service is configured separately." }: {
   title?: string; description?: string;
 }) {
   return <section className="site-container site-cta-wrap"><div className="site-cta">

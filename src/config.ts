@@ -6,6 +6,7 @@ const schema = z.object({
   SAAS_ENABLED: z.enum(["true", "false"]).default("false"),
   SAAS_BOT_NUMBER: z.string().optional(),
   SAAS_SIGNUP_CODE: z.string().optional(),
+  SAAS_PUBLIC_REGISTRATION: z.enum(["true", "false"]).default("false"),
   SAAS_REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false"]).default("false"),
   PORTAL_PUBLIC_URL: z.string().url().optional(),
   SMTP_HOST: z.string().optional(),
