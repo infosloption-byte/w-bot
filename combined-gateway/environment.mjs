@@ -1,6 +1,6 @@
 // Explicit allowlists prevent either child from inheriting the other gateway's credentials.
 const sharedKeys=["WEB_GATEWAY_TOKEN","WEB_PAIRING_PHONE_NUMBER","WEB_ACTIVATION_DEBUG","WEB_CONNECT_ENABLED","WEB_DRY_RUN","WEB_VERSION_SOURCE","API_INGRESS_URL"];
-const byonKeys=["BYON_GATEWAY_TOKEN","BYON_VAULT_MASTER_KEY","BYON_CONNECT_ENABLED","BYON_DRY_RUN","BYON_VERSION_SOURCE","BYON_MAX_SESSIONS","BYON_API_ORIGIN"];
+const byonKeys=["BYON_GATEWAY_TOKEN","BYON_VAULT_MASTER_KEY","BYON_PILOT_CONNECTION_IDS","BYON_CONNECT_ENABLED","BYON_DRY_RUN","BYON_VERSION_SOURCE","BYON_MAX_SESSIONS","BYON_API_ORIGIN"];
 function pick(env, keys) {
   return Object.fromEntries(keys.filter(k=>env[k]!==undefined).map(k=>[k,env[k]]));
 }

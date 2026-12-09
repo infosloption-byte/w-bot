@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { mkdir, rm, readFile } from "node:fs/promises";
 import { createKmsProvider, openSessionVault } from "./auth-vault.mjs";
 import { createRailwayKeyProvider } from "./railway-key-provider.mjs";
-import { byonRuntime, verifyVaultStorage, verifyKeyAccess, validateVaultMount } from "./cloud-runtime.mjs";
+import { byonRuntime, verifyVaultStorage, verifyKeyAccess, validateVaultMount, pilotConnectionScope } from "./cloud-runtime.mjs";
 import { resolveWebVersion, versionFailure } from "./wa-version.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { extractByonLiveMessage } from "./message-routing.mjs";
@@ -23,6 +23,7 @@ const vaultRoot = process.env.BYON_VAULT_DIR || "/data/vault";
 const authMode = process.env.BYON_AUTH_MODE || "legacy";
 const runtime = byonRuntime();
 const combined = process.env.BYON_COMBINED_MODE === "true";
+const pilotScope = pilotConnectionScope();
 if (!["legacy","kms","railway"].includes(authMode)) throw Error("Unsupported BYON_AUTH_MODE");
 // Never start encrypted mode with a non-persistent directory, nor while the
 // plaintext legacy volume is accidentally still mounted into this container.
@@ -169,6 +170,7 @@ const revokingConnections = new Set();
 async function connect(id, phoneNumber, allowNew = false) {
   if (!runtime.connectEnabled) throw Error("BYON pairing disabled");
   if (!idValid(id)) throw Error("Invalid connection ID");
+  if (!pilotScope.allows(id)) throw Error("Connection outside pilot scope");
   if (revokingConnections.has(id)) throw Error("Connection revocation in progress");
   const pending = pendingConnections.get(id);
   if (pending) return pending;
@@ -405,13 +407,14 @@ const server = createServer(async (req, res) => {
     const pathname = new URL(req.url || "/", "http://localhost").pathname;
     if (req.method === "GET" && pathname === "/status") return respond(res,200,{
       authMode, cloudMode:runtime.cloud, combinedMode:combined, dryRun:runtime.dryRun, connectEnabled:runtime.connectEnabled,
-      versionSource:runtime.versionSource, sessions:sessions.size
+      versionSource:runtime.versionSource, sessions:sessions.size, pilotConnectionCount:pilotScope.count
     });
     const match = /^\/connections\/(c[a-z0-9]{18,35})\/(start|status|groups|send|notify|revoke)$/.exec(pathname);
     if (!match) return respond(res,404,{error:"Not found"});
     const [,id,action] = match;
     if (req.method === "POST" && action === "start") {
       if (!runtime.connectEnabled) return respond(res,503,{error:"Pairing disabled"});
+      if (!pilotScope.allows(id)) return respond(res,403,{error:"Connection outside pilot scope"});
       const input = await body(req);
       if (input.phoneNumber && !phoneValid(input.phoneNumber))
         return respond(res,400,{error:"Invalid pairing number"});
@@ -498,7 +501,7 @@ async function synchronize() {
     });
     if (!response.ok) return;
     const data = await response.json();
-    allowed = new Set((data.connectionIds || []).filter(idValid).slice(0,maxSessions));
+    allowed = new Set((data.connectionIds || []).filter(id=>idValid(id)&&pilotScope.allows(id)).slice(0,maxSessions));
   } catch {
     console.warn("BYON session policy sync temporarily unavailable");
     return;

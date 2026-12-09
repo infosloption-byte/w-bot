@@ -44,3 +44,6 @@ The old root railway.toml selected the API Dockerfile and /readyz for all root-c
 
 ### Railway filesystem recovery directory
 The combined startup check accepts only an empty, non-symlink, root:root 0700 directory at /data/auth/lost+found. All other shared entries still require private permissions and node ownership. Preserve any recovered files and investigate offline rather than changing their permissions. The offline smoke test creates the expected recovery directory on a disposable volume.
+
+### Restricted combined pairing pilot
+Combined gateway refuses to start with BYON_CONNECT_ENABLED=true unless BYON_PILOT_CONNECTION_IDS contains one or two valid distinct existing connection IDs, comma separated. Only those IDs may explicitly start or resume sessions; bootstrap filtering occurs before capacity truncation. Obtain the ID of an authorized test connection from the authenticated customer portal. Keep dry-run true on the API and both gateways. The allowlist is gateway-side, not a workspace-specific frontend policy; other eligible workspaces may still see pairing controls but cannot start a session. Do not expand public access until a full rollout policy and capacity review are complete. Removing an ID pauses its session on deployment without deleting its encrypted records.

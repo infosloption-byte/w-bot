@@ -52,3 +52,16 @@ export async function verifyKeyAccess(provider) {
     unwrapped?.fill(0);
   }
 }
+
+/** The combined cloud pilot only links explicitly approved connection records. */
+export function pilotConnectionScope(env=process.env) {
+  const combined=flag(env,"BYON_COMBINED_MODE",false);
+  const enabled=flag(env,"BYON_CONNECT_ENABLED",false);
+  const raw=env.BYON_PILOT_CONNECTION_IDS ?? "";
+  const ids=raw ? raw.split(",").map(id=>id.trim()) : [];
+  if (ids.some(id=>!/^c[a-z0-9]{18,35}$/.test(id)) || new Set(ids).size!==ids.length || ids.length>2)
+    throw Error("Invalid BYON_PILOT_CONNECTION_IDS");
+  if (combined && enabled && !ids.length)
+    throw Error("Combined BYON pairing requires explicit pilot connection IDs");
+  return {allows:id=>!combined || ids.includes(id), count:ids.length};
+}
