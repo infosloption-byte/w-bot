@@ -20,7 +20,7 @@
     "fastify": "^5.6.0",
     "he": "^1.2.0",
     "prisma": "6.19.0",
-    "zod": "^3.25.76",
+    "zod": "4.6.7",
     "nodemailer": "^10.0.3"
   },
   "devDependencies": {
@@ -28,5 +28,9 @@
     "@types/node": "^22.18.0",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.1"
   }
 }

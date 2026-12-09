@@ -15,7 +15,7 @@ export class GeminiApiError extends Error {
 
 const responseSchema = z.object({
   sourceLanguage: z.string().trim().min(2).max(40),
-  translations: z.record(z.string())
+  translations: z.record(z.string(), z.string())
 });
 
 type GeminiResponse = {
