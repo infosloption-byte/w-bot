@@ -15,10 +15,21 @@ export function byonRuntime(env = process.env) {
   const versionSource = env.BYON_VERSION_SOURCE || (cloud ? "live" : "bundled");
   if (!["0.0.0.0", "::"].includes(host)) throw Error("Invalid BYON_BIND_HOST");
   if (!["live","bundled"].includes(versionSource)) throw Error("Invalid BYON_VERSION_SOURCE");
-  if (cloud && (!["kms","railway"].includes(mode) || (env.BYON_VAULT_DIR || "/data/vault") !== "/data/vault" ||
+  const combined = flag(env,"BYON_COMBINED_MODE",false);
+  if (combined && (!cloud || mode !== "railway")) throw Error("Combined BYON requires Railway encryption");
+  if (cloud && (!["kms","railway"].includes(mode) || (env.BYON_VAULT_DIR || "/data/vault") !== (combined ? "/data/auth/.byon-vault" : "/data/vault") ||
       (env.BYON_AUTH_DIR || "/data/auth") !== "/data/auth")) throw Error("Cloud BYON requires the encrypted vault mount");
   return {cloud,host,versionSource,connectEnabled:flag(env,"BYON_CONNECT_ENABLED",!cloud),
     dryRun:flag(env,"BYON_DRY_RUN",cloud)};
+}
+export function validateVaultMount(mounts, {combined, vaultRoot, authRoot}) {
+  if (combined) {
+    if (authRoot !== "/data/auth" || vaultRoot !== "/data/auth/.byon-vault" ||
+        !mounts.has(authRoot) || mounts.has(vaultRoot))
+      throw Error("Combined encrypted vault requires the existing auth volume");
+  } else if (!mounts.has(vaultRoot) || mounts.has(authRoot)) {
+    throw Error("Encrypted vault volume missing or legacy auth volume still mounted");
+  }
 }
 export async function verifyVaultStorage(root) {
   const st=await lstat(root);

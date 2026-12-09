@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { mkdir, rm, readFile } from "node:fs/promises";
 import { createKmsProvider, openSessionVault } from "./auth-vault.mjs";
 import { createRailwayKeyProvider } from "./railway-key-provider.mjs";
-import { byonRuntime, verifyVaultStorage, verifyKeyAccess } from "./cloud-runtime.mjs";
+import { byonRuntime, verifyVaultStorage, verifyKeyAccess, validateVaultMount } from "./cloud-runtime.mjs";
 import { resolveWebVersion, versionFailure } from "./wa-version.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { extractByonLiveMessage } from "./message-routing.mjs";
@@ -22,6 +22,7 @@ const authRoot = process.env.BYON_AUTH_DIR || "/data/auth";
 const vaultRoot = process.env.BYON_VAULT_DIR || "/data/vault";
 const authMode = process.env.BYON_AUTH_MODE || "legacy";
 const runtime = byonRuntime();
+const combined = process.env.BYON_COMBINED_MODE === "true";
 if (!["legacy","kms","railway"].includes(authMode)) throw Error("Unsupported BYON_AUTH_MODE");
 // Never start encrypted mode with a non-persistent directory, nor while the
 // plaintext legacy volume is accidentally still mounted into this container.
@@ -29,13 +30,13 @@ const encryptedAuth = authMode !== "legacy";
 if (encryptedAuth) {
   const lines = (await readFile("/proc/self/mountinfo", "utf8")).split("\n");
   const mounts = new Set(lines.map(line => line.split(" - ")[0].split(" ")[4]));
-  if (!mounts.has(vaultRoot) || mounts.has(authRoot))
-    throw Error("Encrypted vault volume missing or legacy auth volume still mounted");
+  validateVaultMount(mounts,{combined,vaultRoot,authRoot});
 }
 const vaultProvider = authMode === "kms"
   ? await createKmsProvider(process.env.BYON_KMS_KEY_ID)
   : authMode === "railway" ? createRailwayKeyProvider(process.env.BYON_VAULT_MASTER_KEY) : null;
-const port = Number(process.env.PORT || 9039);
+const port = Number(process.env.BYON_PORT || process.env.PORT || 9039);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid BYON port");
 const apiOrigin = process.env.BYON_API_ORIGIN || "http://api:9028";
 const maxSessions = Number(process.env.BYON_MAX_SESSIONS || 20);
 if (token.length < 32) throw Error("BYON_GATEWAY_TOKEN must be at least 32 characters");
@@ -403,7 +404,7 @@ const server = createServer(async (req, res) => {
   try {
     const pathname = new URL(req.url || "/", "http://localhost").pathname;
     if (req.method === "GET" && pathname === "/status") return respond(res,200,{
-      authMode, cloudMode:runtime.cloud, dryRun:runtime.dryRun, connectEnabled:runtime.connectEnabled,
+      authMode, cloudMode:runtime.cloud, combinedMode:combined, dryRun:runtime.dryRun, connectEnabled:runtime.connectEnabled,
       versionSource:runtime.versionSource, sessions:sessions.size
     });
     const match = /^\/connections\/(c[a-z0-9]{18,35})\/(start|status|groups|send|notify|revoke)$/.exec(pathname);
