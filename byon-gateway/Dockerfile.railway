@@ -6,6 +6,7 @@ COPY byon-gateway/package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund
 COPY byon-gateway/index.mjs ./index.mjs
 COPY byon-gateway/cloud-runtime.mjs ./cloud-runtime.mjs
+COPY byon-gateway/railway-key-provider.mjs ./railway-key-provider.mjs
 COPY web-gateway/wa-version.mjs ./wa-version.mjs
 COPY byon-gateway/message-routing.mjs ./message-routing.mjs
 COPY byon-gateway/sender-phone.mjs ./sender-phone.mjs
@@ -20,9 +21,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gosu && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/vault && chown node:node /data/vault && chmod 0700 /data/vault
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/index.mjs /app/message-routing.mjs /app/sender-phone.mjs /app/auth-vault.mjs /app/migrate-vault.mjs /app/cloud-runtime.mjs /app/wa-version.mjs ./
+COPY --from=build --chown=node:node /app/index.mjs /app/message-routing.mjs /app/sender-phone.mjs /app/auth-vault.mjs /app/migrate-vault.mjs /app/cloud-runtime.mjs /app/railway-key-provider.mjs /app/wa-version.mjs ./
 COPY --from=build --chown=node:node /app/validation.mjs ./validation.mjs
-ENV BYON_CLOUD_MODE=true BYON_AUTH_MODE=kms
+ENV BYON_CLOUD_MODE=true BYON_AUTH_MODE=railway
 COPY --chmod=0755 byon-gateway/railway-entrypoint.sh /usr/local/bin/byon-railway-entrypoint
 EXPOSE 9039
 ENTRYPOINT ["/usr/local/bin/byon-railway-entrypoint"]

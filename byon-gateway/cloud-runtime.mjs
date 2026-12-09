@@ -15,7 +15,7 @@ export function byonRuntime(env = process.env) {
   const versionSource = env.BYON_VERSION_SOURCE || (cloud ? "live" : "bundled");
   if (!["0.0.0.0", "::"].includes(host)) throw Error("Invalid BYON_BIND_HOST");
   if (!["live","bundled"].includes(versionSource)) throw Error("Invalid BYON_VERSION_SOURCE");
-  if (cloud && (mode !== "kms" || (env.BYON_VAULT_DIR || "/data/vault") !== "/data/vault" ||
+  if (cloud && (!["kms","railway"].includes(mode) || (env.BYON_VAULT_DIR || "/data/vault") !== "/data/vault" ||
       (env.BYON_AUTH_DIR || "/data/auth") !== "/data/auth")) throw Error("Cloud BYON requires the encrypted vault mount");
   return {cloud,host,versionSource,connectEnabled:flag(env,"BYON_CONNECT_ENABLED",!cloud),
     dryRun:flag(env,"BYON_DRY_RUN",cloud)};
@@ -27,7 +27,7 @@ export async function verifyVaultStorage(root) {
   try { await writeFile(join(probe,"probe"),"ok",{mode:0o600,flag:"wx"}); }
   finally { await rm(probe,{recursive:true,force:true}); }
 }
-export async function verifyKmsAccess(provider) {
+export async function verifyKeyAccess(provider) {
   // A disposable opaque context; no customer credentials or records are written.
   const id="c"+randomBytes(12).toString("hex");
   let generated, unwrapped;
@@ -35,7 +35,7 @@ export async function verifyKmsAccess(provider) {
     generated=await provider.generate(id);
     unwrapped=await provider.unwrap(id,generated.wrapped);
     if (generated.plaintext.length!==32 || unwrapped.length!==32 ||
-      !timingSafeEqual(generated.plaintext,unwrapped)) throw Error("KMS preflight mismatch");
+      !timingSafeEqual(generated.plaintext,unwrapped)) throw Error("Vault key preflight mismatch");
   } finally {
     generated?.plaintext.fill(0);
     unwrapped?.fill(0);

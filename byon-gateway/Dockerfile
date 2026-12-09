@@ -6,6 +6,7 @@ COPY byon-gateway/package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund
 COPY byon-gateway/index.mjs ./index.mjs
 COPY byon-gateway/cloud-runtime.mjs ./cloud-runtime.mjs
+COPY byon-gateway/railway-key-provider.mjs ./railway-key-provider.mjs
 COPY web-gateway/wa-version.mjs ./wa-version.mjs
 COPY byon-gateway/message-routing.mjs ./message-routing.mjs
 COPY byon-gateway/sender-phone.mjs ./sender-phone.mjs
@@ -19,7 +20,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 RUN mkdir -p /data/auth /data/vault /data/legacy-auth && chown -R node:node /data && chmod 0700 /data/auth /data/vault /data/legacy-auth
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/index.mjs /app/message-routing.mjs /app/sender-phone.mjs /app/auth-vault.mjs /app/migrate-vault.mjs /app/cloud-runtime.mjs /app/wa-version.mjs ./
+COPY --from=build --chown=node:node /app/index.mjs /app/message-routing.mjs /app/sender-phone.mjs /app/auth-vault.mjs /app/migrate-vault.mjs /app/cloud-runtime.mjs /app/railway-key-provider.mjs /app/wa-version.mjs ./
 COPY --from=build --chown=node:node /app/validation.mjs ./validation.mjs
 USER node
 EXPOSE 9039

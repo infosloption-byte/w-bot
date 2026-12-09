@@ -7,7 +7,8 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { mkdir, rm, readFile } from "node:fs/promises";
 import { createKmsProvider, openSessionVault } from "./auth-vault.mjs";
-import { byonRuntime, verifyVaultStorage, verifyKmsAccess } from "./cloud-runtime.mjs";
+import { createRailwayKeyProvider } from "./railway-key-provider.mjs";
+import { byonRuntime, verifyVaultStorage, verifyKeyAccess } from "./cloud-runtime.mjs";
 import { resolveWebVersion, versionFailure } from "./wa-version.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { extractByonLiveMessage } from "./message-routing.mjs";
@@ -21,10 +22,11 @@ const authRoot = process.env.BYON_AUTH_DIR || "/data/auth";
 const vaultRoot = process.env.BYON_VAULT_DIR || "/data/vault";
 const authMode = process.env.BYON_AUTH_MODE || "legacy";
 const runtime = byonRuntime();
-if (authMode !== "legacy" && authMode !== "kms") throw Error("Unsupported BYON_AUTH_MODE");
+if (!["legacy","kms","railway"].includes(authMode)) throw Error("Unsupported BYON_AUTH_MODE");
 // Never start encrypted mode with a non-persistent directory, nor while the
 // plaintext legacy volume is accidentally still mounted into this container.
-if (authMode === "kms") {
+const encryptedAuth = authMode !== "legacy";
+if (encryptedAuth) {
   const lines = (await readFile("/proc/self/mountinfo", "utf8")).split("\n");
   const mounts = new Set(lines.map(line => line.split(" - ")[0].split(" ")[4]));
   if (!mounts.has(vaultRoot) || mounts.has(authRoot))
@@ -32,7 +34,7 @@ if (authMode === "kms") {
 }
 const vaultProvider = authMode === "kms"
   ? await createKmsProvider(process.env.BYON_KMS_KEY_ID)
-  : null;
+  : authMode === "railway" ? createRailwayKeyProvider(process.env.BYON_VAULT_MASTER_KEY) : null;
 const port = Number(process.env.PORT || 9039);
 const apiOrigin = process.env.BYON_API_ORIGIN || "http://api:9028";
 const maxSessions = Number(process.env.BYON_MAX_SESSIONS || 20);
@@ -40,9 +42,9 @@ if (token.length < 32) throw Error("BYON_GATEWAY_TOKEN must be at least 32 chara
 if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 100)
   throw Error("Invalid session capacity");
 if (runtime.cloud) {
-  try { await verifyVaultStorage(vaultRoot); await verifyKmsAccess(vaultProvider); }
-  catch { throw Error("Encrypted vault or KMS startup preflight failed"); }
-  console.info("BYON encrypted vault and KMS preflight passed");
+  try { await verifyVaultStorage(vaultRoot); await verifyKeyAccess(vaultProvider); }
+  catch { throw Error("Encrypted vault or key-provider startup preflight failed"); }
+  console.info("BYON encrypted vault and key-provider preflight passed");
 }
 const idValid = id => typeof id === "string" && /^c[a-z0-9]{18,35}$/.test(id);
 const phoneValid = number => typeof number === "string" && /^[1-9][0-9]{7,14}$/.test(number);
@@ -214,7 +216,7 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     try { webVersion = await resolveWebVersion(); }
     catch (error) { console.warn("BYON web version lookup failed",versionFailure(error)); throw Error("WhatsApp Web version unavailable"); }
   }
-  const store = authMode === "kms"
+  const store = encryptedAuth
     ? await openSessionVault(vaultRoot, id, vaultProvider, { allowCreate: allowNew })
     : await (async () => {
       const directory = join(authRoot, id);
@@ -391,7 +393,7 @@ async function revoke(id) {
       await entry.vault?.close();
     }
     // Only the selected connection's dedicated auth directory is deleted.
-    await rm(join(authMode === "kms" ? vaultRoot : authRoot, id), { recursive: true, force: true });
+    await rm(join(encryptedAuth ? vaultRoot : authRoot, id), { recursive: true, force: true });
   } finally {
     revokingConnections.delete(id);
   }
