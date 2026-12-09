@@ -173,7 +173,15 @@ async function connect(id, phoneNumber, allowNew = false) {
   if (!pilotScope.allows(id)) throw Error("Connection outside pilot scope");
   if (revokingConnections.has(id)) throw Error("Connection revocation in progress");
   const pending = pendingConnections.get(id);
-  if (pending) return pending;
+  if (pending) {
+    try { return await pending; }
+    catch (error) {
+      // An explicit start must not inherit a failed resume of a nonexistent vault.
+      if (!allowNew) throw error;
+      if (pendingConnections.get(id) === pending) pendingConnections.delete(id);
+      return connect(id, phoneNumber, true);
+    }
+  }
   const started = connectSession(id, phoneNumber, allowNew);
   pendingConnections.set(id, started);
   try { return await started; }
@@ -219,13 +227,20 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     try { webVersion = await resolveWebVersion(); }
     catch (error) { console.warn("BYON web version lookup failed",versionFailure(error)); throw Error("WhatsApp Web version unavailable"); }
   }
-  const store = encryptedAuth
+  let store;
+  try {
+    store = encryptedAuth
     ? await openSessionVault(vaultRoot, id, vaultProvider, { allowCreate: allowNew })
     : await (async () => {
       const directory = join(authRoot, id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       return useMultiFileAuthState(directory);
     })();
+  } catch (error) {
+    const code = ["EACCES","EPERM","ENOSPC","EIO","EROFS"].includes(error?.code) ? error.code : "VAULT_OPEN_FAILED";
+    console.warn("BYON auth store open failed", { code, explicitStart: allowNew });
+    throw Error("AUTH_STORE_UNAVAILABLE");
+  }
   const { state, saveCreds } = store;
   const entry = {
     id, vault: "close" in store ? store : null,
@@ -373,7 +388,8 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     entry.stopped = true;
     sessions.delete(id);
     await entry.vault?.close().catch(() => {});
-    throw error;
+    console.warn("BYON socket initialization failed");
+    throw Error("SOCKET_INITIALIZATION_FAILED");
   }
   void report(id, "PAIRING");
   return entry;
@@ -414,12 +430,23 @@ const server = createServer(async (req, res) => {
     const [,id,action] = match;
     if (req.method === "POST" && action === "start") {
       if (!runtime.connectEnabled) return respond(res,503,{error:"Pairing disabled"});
-      if (!pilotScope.allows(id)) return respond(res,403,{error:"Connection outside pilot scope"});
+      if (!pilotScope.allows(id)) {
+        console.warn("BYON explicit pairing rejected: outside pilot scope");
+        return respond(res,403,{error:"Connection outside pilot scope"});
+      }
       const input = await body(req);
       if (input.phoneNumber && !phoneValid(input.phoneNumber))
         return respond(res,400,{error:"Invalid pairing number"});
-      await connect(id, input.phoneNumber, true);
-      return respond(res,202,{started:true});
+      try {
+        await connect(id, input.phoneNumber, true);
+        console.info("BYON explicit pairing start accepted");
+        return respond(res,202,{started:true});
+      } catch (error) {
+        const reasons = {"WhatsApp Web version unavailable":"VERSION_UNAVAILABLE", "AUTH_STORE_UNAVAILABLE":"AUTH_STORE_UNAVAILABLE", "SOCKET_INITIALIZATION_FAILED":"SOCKET_INITIALIZATION_FAILED", "SESSION_CAPACITY_REACHED":"SESSION_CAPACITY_REACHED", "Pairing code unavailable; retry later":"PAIRING_CODE_UNAVAILABLE"};
+        const reason = Object.hasOwn(reasons,error?.message) ? reasons[error.message] : "START_UNAVAILABLE";
+        console.warn("BYON explicit pairing start failed", { reason });
+        return respond(res,503,{error:"Pairing unavailable",reason});
+      }
     }
     if (req.method === "POST" && action === "revoke") {
       await revoke(id);
