@@ -16,13 +16,14 @@ RUN npm test
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gosu \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/auth \
     && chown -R node:node /data
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/index.mjs /app/validation.mjs /app/auth-reset.mjs /app/runtime.mjs ./
 COPY --from=build --chown=node:node /app/package.json ./package.json
-USER node
+COPY --chmod=0755 gateway-entrypoint.sh /usr/local/bin/gateway-entrypoint
 EXPOSE 9029
+ENTRYPOINT ["/usr/local/bin/gateway-entrypoint"]
 CMD ["node", "index.mjs"]
