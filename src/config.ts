@@ -2,6 +2,7 @@ import { z } from "zod";
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1),
+  PORTAL_PROXY_TOKEN: z.string().min(32).optional(),
   SAAS_ENABLED: z.enum(["true", "false"]).default("false"),
   SAAS_BOT_NUMBER: z.string().optional(),
   SAAS_SIGNUP_CODE: z.string().optional(),
@@ -47,6 +48,9 @@ export type Config = ReturnType<typeof loadConfig>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const cfg = schema.parse(env);
+  if (cfg.PORTAL_PROXY_TOKEN && (!cfg.PORTAL_PUBLIC_URL || new URL(cfg.PORTAL_PUBLIC_URL).protocol !== "https:" || cfg.SAAS_COOKIE_SECURE !== "true")) {
+    throw new Error("Cloud proxy requires an HTTPS PORTAL_PUBLIC_URL and secure cookies");
+  }
   if (cfg.SAAS_ENABLED === "true" && (!cfg.SAAS_SIGNUP_CODE || cfg.SAAS_SIGNUP_CODE.length < 24)) {
     throw new Error("SAAS_SIGNUP_CODE must be at least 24 characters when portal is enabled");
   }

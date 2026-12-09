@@ -12,7 +12,7 @@ export const searchParameters = z.array(z.object({
   for (const [index, item] of parameters.entries()) {
     const normalized = normalizeWatchText(item.label);
     if (seen.has(normalized)) ctx.addIssue({
-      code: z.ZodIssueCode.custom, message: "Duplicate label", path: [index, "label"]
+      code: "custom", message: "Duplicate label", path: [index, "label"]
     });
     seen.add(normalized);
   }
