@@ -162,7 +162,7 @@ async function activation(entry, msg, incoming, code) {
   } catch { console.warn("BYON activation metadata check failed"); }
 }
 // Serialize connection initialization per ID. A pair request and policy sync
-// must never initialize two Baileys sockets or two KMS keys simultaneously.
+// must never initialize two Baileys sockets or two data keys simultaneously.
 const pendingConnections = new Map();
 const revokingConnections = new Set();
 async function connect(id, phoneNumber, allowNew = false) {
@@ -209,7 +209,7 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     }
   }
   if (sessions.size >= maxSessions) throw Error("SESSION_CAPACITY_REACHED");
-  // In KMS mode never access the old plaintext auth directory. Existing
+  // In encrypted mode never access the old plaintext auth directory. Existing
   // sessions must have been migrated; a bootstrap cannot recreate credentials.
   let webVersion;
   if (runtime.versionSource === "live") {

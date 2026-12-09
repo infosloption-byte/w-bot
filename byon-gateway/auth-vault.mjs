@@ -1,7 +1,7 @@
 /**
  * Encrypted Baileys auth store for customer-owned connections (Node 22).
  * Only ciphertext is persisted. Each connection receives a different 256-bit
- * data key wrapped by AWS KMS; auth record filenames are SHA-256 digests.
+ * data key wrapped by an explicit key provider (AWS KMS or Railway master secret); auth record filenames are SHA-256 digests.
  *
  * Deployment requires the separate vault-only Compose override. Never mount
  * the legacy plaintext volume into the production vault gateway container.
@@ -122,7 +122,7 @@ export async function createKmsProvider(keyArn) {
 
 /**
  * The store deliberately fails closed on invalid metadata, missing credentials,
- * wrong KMS context, and corrupted encrypted records. There is no plaintext
+ * wrong key context, and corrupted encrypted records. There is no plaintext
  * fallback when encrypted mode is enabled.
  */
 export async function openSessionVault(root, id, provider, { allowCreate = false } = {}) {
