@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { initAuthCreds, BufferJSON } from "@whiskeysockets/baileys";
 import { openSessionVault, migrateSession, verifyMigratedSession } from "../auth-vault.mjs";
+import { createRailwayKeyProvider } from "../railway-key-provider.mjs";
 
 const A = "c" + "a".repeat(22);
 const B = "c" + "b".repeat(22);
@@ -122,4 +123,33 @@ test("migration refuses unsafe records and never publishes a partially encrypted
   await assert.rejects(migrateSession({legacyRoot:legacy,vaultRoot:vault,id:A,provider:kms}),/Unexpected|JSON|position|token|end/i);
   const dirs=await readdir(vault);
   assert.equal(dirs.length,0,"failed stage must not be published");
+});
+
+test("Railway wrapped vault recovers after provider restart and rejects a changed master key", async t => {
+  const {vault}=await fixture(t);
+  const secret=randomBytes(32).toString("hex");
+  const provider=createRailwayKeyProvider(secret);
+  const first=await openSessionVault(vault,A,provider,{allowCreate:true});
+  first.state.creds.me={id:"9999911111@s.whatsapp.net",name:"Test"};
+  await first.saveCreds();
+  await first.state.keys.set({session:{"test-key":{secret:"railway-vault-test-value"}}});
+  await first.close();
+  provider.destroy();
+  const files=await readdir(join(vault,A));
+  assert.ok(files.every(x=>x==="vault.json"||/^r-[a-f0-9]{64}\.enc$/.test(x)));
+  for(const name of files) {
+    const contents=await readFile(join(vault,A,name),"utf8");
+    assert.ok(!contents.includes(secret));
+    assert.ok(!contents.includes("9999911111"));
+    assert.ok(!contents.includes("railway-vault-test-value"));
+  }
+  const changed=createRailwayKeyProvider(randomBytes(32).toString("hex"));
+  await assert.rejects(openSessionVault(vault,A,changed,{allowCreate:true}),/metadata does not match/);
+  changed.destroy();
+  const restarted=createRailwayKeyProvider(secret);
+  const second=await openSessionVault(vault,A,restarted);
+  assert.equal(second.state.creds.me.id,"9999911111@s.whatsapp.net");
+  assert.equal((await second.state.keys.get("session",["test-key"]))["test-key"].secret,"railway-vault-test-value");
+  await second.close();
+  restarted.destroy();
 });

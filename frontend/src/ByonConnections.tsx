@@ -142,7 +142,10 @@ export function ByonConnections({
       await request("/connections/" + encodeURIComponent(selected) + "/pair", "POST",
         method === "code" ? { phoneNumber: normalized } : {});
       setNotice("Linking started. Approve the new device in WhatsApp on your phone.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to start pairing"); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to start pairing");
+      void refresh().catch(() => {});
+    }
     finally { setBusy(false); }
   }
   async function discover() {
@@ -344,6 +347,7 @@ export function ByonConnections({
                 : <div className="byon-placeholder" aria-live="polite">
                     <span aria-hidden="true"><Icon name="qr" size={32}/></span>
                     <strong>{expiresIn === 0 ? "Pairing code expired" :
+                      error ? "Pairing could not start — retry" :
                       details?.connection.status === "PAIRING" ? "Preparing secure pairing…" :
                       "Ready to pair your WhatsApp"}</strong>
                     <small>{method === "qr" ? "Your QR code will appear here." :

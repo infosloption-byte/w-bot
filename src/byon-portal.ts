@@ -124,14 +124,30 @@ export function registerByonPortalRoutes(app: FastifyInstance, prisma: PrismaCli
       return reply.code(403).send({ error: "Number type disabled" });
     // Mark pending BEFORE starting Baileys: the gateway may connect quickly
     // and report CONNECTED while this HTTP request is still in flight.
-    await prisma.customerWhatsAppConnection.update({
+    const pending = await prisma.customerWhatsAppConnection.update({
       where: { id: c.id }, data: { status: "PAIRING" }
     });
     try {
       const gateway = await byonRequest(cfg, "/connections/" + c.id + "/start", "POST", input);
-      if (!gateway.ok) return reply.code(503).send({ error: "Pairing unavailable" });
+      if (!gateway.ok) {
+        // Do not overwrite a CONNECTED callback or a newer pairing attempt.
+        await prisma.customerWhatsAppConnection.updateMany({
+          where: { id: c.id, active: true, status: "PAIRING", updatedAt: pending.updatedAt },
+          data: { status: c.status === "PAIRING" ? "DISCONNECTED" : c.status }
+        });
+        if (gateway.status === 403)
+          return reply.code(403).send({ error: "This connection is not authorized for the current pilot" });
+        const body = await gateway.json().catch(() => ({})) as {error?: string};
+        return reply.code(503).send({ error: body.error === "Pairing disabled"
+          ? "Pairing is temporarily disabled" : "Pairing unavailable. Please retry." });
+      }
       return reply.code(202).send({ pairing: true });
-    } catch { return reply.code(503).send({ error: "Gateway unavailable" }); }
+    } catch {
+      // Transport failure is ambiguous: the gateway could have accepted the
+      // start before the response was lost. Keep recovery eligible and let
+      // status polling report the actual session rather than overwrite it.
+      return reply.code(503).send({ error: "Gateway unavailable. Check connection status before retrying." });
+    }
   });
 
   app.get<{ Params: { id: string } }>("/portal/api/connections/:id/status", async (req, reply) => {
@@ -156,7 +172,8 @@ export function registerByonPortalRoutes(app: FastifyInstance, prisma: PrismaCli
           pairExpiresAt: typeof state.pairExpiresAt === "number" ? state.pairExpiresAt : null };
       }
     } catch { /* fail closed */ }
-    return { connection: c, pairingCode: null, qrDataUrl: null, pairExpiresAt: null };
+    return { connection: { ...c, status: c.status === "PAIRING" ? "DISCONNECTED" : c.status },
+      pairingCode: null, qrDataUrl: null, pairExpiresAt: null };
   });
 
   app.get<{ Params: { id: string } }>("/portal/api/connections/:id/groups", async (req, reply) => {

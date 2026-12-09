@@ -7,6 +7,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { mkdir, rm, readFile } from "node:fs/promises";
 import { createKmsProvider, openSessionVault } from "./auth-vault.mjs";
+import { createRailwayKeyProvider } from "./railway-key-provider.mjs";
+import { byonRuntime, verifyVaultStorage, verifyKeyAccess, validateVaultMount, pilotConnectionScope } from "./cloud-runtime.mjs";
+import { resolveWebVersion, versionFailure } from "./wa-version.mjs";
 import { timingSafeEqual } from "node:crypto";
 import { extractByonLiveMessage } from "./message-routing.mjs";
 import { resolveSenderPhone } from "./sender-phone.mjs";
@@ -18,24 +21,33 @@ const token = process.env.BYON_GATEWAY_TOKEN || "";
 const authRoot = process.env.BYON_AUTH_DIR || "/data/auth";
 const vaultRoot = process.env.BYON_VAULT_DIR || "/data/vault";
 const authMode = process.env.BYON_AUTH_MODE || "legacy";
-if (authMode !== "legacy" && authMode !== "kms") throw Error("Unsupported BYON_AUTH_MODE");
+const runtime = byonRuntime();
+const combined = process.env.BYON_COMBINED_MODE === "true";
+const pilotScope = pilotConnectionScope();
+if (!["legacy","kms","railway"].includes(authMode)) throw Error("Unsupported BYON_AUTH_MODE");
 // Never start encrypted mode with a non-persistent directory, nor while the
 // plaintext legacy volume is accidentally still mounted into this container.
-if (authMode === "kms") {
+const encryptedAuth = authMode !== "legacy";
+if (encryptedAuth) {
   const lines = (await readFile("/proc/self/mountinfo", "utf8")).split("\n");
   const mounts = new Set(lines.map(line => line.split(" - ")[0].split(" ")[4]));
-  if (!mounts.has(vaultRoot) || mounts.has(authRoot))
-    throw Error("Encrypted vault volume missing or legacy auth volume still mounted");
+  validateVaultMount(mounts,{combined,vaultRoot,authRoot});
 }
 const vaultProvider = authMode === "kms"
   ? await createKmsProvider(process.env.BYON_KMS_KEY_ID)
-  : null;
-const port = Number(process.env.PORT || 9039);
+  : authMode === "railway" ? createRailwayKeyProvider(process.env.BYON_VAULT_MASTER_KEY) : null;
+const port = Number(process.env.BYON_PORT || process.env.PORT || 9039);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid BYON port");
 const apiOrigin = process.env.BYON_API_ORIGIN || "http://api:9028";
 const maxSessions = Number(process.env.BYON_MAX_SESSIONS || 20);
 if (token.length < 32) throw Error("BYON_GATEWAY_TOKEN must be at least 32 characters");
 if (!Number.isInteger(maxSessions) || maxSessions < 1 || maxSessions > 100)
   throw Error("Invalid session capacity");
+if (runtime.cloud) {
+  try { await verifyVaultStorage(vaultRoot); await verifyKeyAccess(vaultProvider); }
+  catch { throw Error("Encrypted vault or key-provider startup preflight failed"); }
+  console.info("BYON encrypted vault and key-provider preflight passed");
+}
 const idValid = id => typeof id === "string" && /^c[a-z0-9]{18,35}$/.test(id);
 const phoneValid = number => typeof number === "string" && /^[1-9][0-9]{7,14}$/.test(number);
 const sessions = new Map();
@@ -141,6 +153,7 @@ async function activation(entry, msg, incoming, code) {
       groupName: String(metadata.subject || "WhatsApp Group").slice(0,191),
       code, adminVerified: true
     });
+    if (runtime.dryRun) return;
     try {
       const sent = await entry.socket.sendMessage(incoming.groupId, {
         text: accepted ? "✅ W-Bot translation activated for this group." :
@@ -151,14 +164,24 @@ async function activation(entry, msg, incoming, code) {
   } catch { console.warn("BYON activation metadata check failed"); }
 }
 // Serialize connection initialization per ID. A pair request and policy sync
-// must never initialize two Baileys sockets or two KMS keys simultaneously.
+// must never initialize two Baileys sockets or two data keys simultaneously.
 const pendingConnections = new Map();
 const revokingConnections = new Set();
 async function connect(id, phoneNumber, allowNew = false) {
+  if (!runtime.connectEnabled) throw Error("BYON pairing disabled");
   if (!idValid(id)) throw Error("Invalid connection ID");
+  if (!pilotScope.allows(id)) throw Error("Connection outside pilot scope");
   if (revokingConnections.has(id)) throw Error("Connection revocation in progress");
   const pending = pendingConnections.get(id);
-  if (pending) return pending;
+  if (pending) {
+    try { return await pending; }
+    catch (error) {
+      // An explicit start must not inherit a failed resume of a nonexistent vault.
+      if (!allowNew) throw error;
+      if (pendingConnections.get(id) === pending) pendingConnections.delete(id);
+      return connect(id, phoneNumber, true);
+    }
+  }
   const started = connectSession(id, phoneNumber, allowNew);
   pendingConnections.set(id, started);
   try { return await started; }
@@ -197,15 +220,27 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     }
   }
   if (sessions.size >= maxSessions) throw Error("SESSION_CAPACITY_REACHED");
-  // In KMS mode never access the old plaintext auth directory. Existing
+  // In encrypted mode never access the old plaintext auth directory. Existing
   // sessions must have been migrated; a bootstrap cannot recreate credentials.
-  const store = authMode === "kms"
+  let webVersion;
+  if (runtime.versionSource === "live") {
+    try { webVersion = await resolveWebVersion(); }
+    catch (error) { console.warn("BYON web version lookup failed",versionFailure(error)); throw Error("WhatsApp Web version unavailable"); }
+  }
+  let store;
+  try {
+    store = encryptedAuth
     ? await openSessionVault(vaultRoot, id, vaultProvider, { allowCreate: allowNew })
     : await (async () => {
       const directory = join(authRoot, id);
       await mkdir(directory, { recursive: true, mode: 0o700 });
       return useMultiFileAuthState(directory);
     })();
+  } catch (error) {
+    const code = ["EACCES","EPERM","ENOSPC","EIO","EROFS"].includes(error?.code) ? error.code : "VAULT_OPEN_FAILED";
+    console.warn("BYON auth store open failed", { code, explicitStart: allowNew });
+    throw Error("AUTH_STORE_UNAVAILABLE");
+  }
   const { state, saveCreds } = store;
   const entry = {
     id, vault: "close" in store ? store : null,
@@ -243,6 +278,7 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     if (entry.stopped) return;
     const ws = makeWASocket({
       auth: state, logger: pino({ level:"silent" }),
+      ...(webVersion ? {version:webVersion} : {}),
       browser: Browsers.windows("Chrome"),
       syncFullHistory: false, markOnlineOnConnect: false
     });
@@ -352,7 +388,8 @@ async function connectSession(id, phoneNumber, allowNew = false) {
     entry.stopped = true;
     sessions.delete(id);
     await entry.vault?.close().catch(() => {});
-    throw error;
+    console.warn("BYON socket initialization failed");
+    throw Error("SOCKET_INITIALIZATION_FAILED");
   }
   void report(id, "PAIRING");
   return entry;
@@ -375,7 +412,7 @@ async function revoke(id) {
       await entry.vault?.close();
     }
     // Only the selected connection's dedicated auth directory is deleted.
-    await rm(join(authMode === "kms" ? vaultRoot : authRoot, id), { recursive: true, force: true });
+    await rm(join(encryptedAuth ? vaultRoot : authRoot, id), { recursive: true, force: true });
   } finally {
     revokingConnections.delete(id);
   }
@@ -384,20 +421,38 @@ const server = createServer(async (req, res) => {
   if (!auth(req)) return respond(res,401,{error:"Unauthorized"});
   try {
     const pathname = new URL(req.url || "/", "http://localhost").pathname;
+    if (req.method === "GET" && pathname === "/status") return respond(res,200,{
+      authMode, cloudMode:runtime.cloud, combinedMode:combined, dryRun:runtime.dryRun, connectEnabled:runtime.connectEnabled,
+      versionSource:runtime.versionSource, sessions:sessions.size, pilotConnectionCount:pilotScope.count
+    });
     const match = /^\/connections\/(c[a-z0-9]{18,35})\/(start|status|groups|send|notify|revoke)$/.exec(pathname);
     if (!match) return respond(res,404,{error:"Not found"});
     const [,id,action] = match;
     if (req.method === "POST" && action === "start") {
+      if (!runtime.connectEnabled) return respond(res,503,{error:"Pairing disabled"});
+      if (!pilotScope.allows(id)) {
+        console.warn("BYON explicit pairing rejected: outside pilot scope");
+        return respond(res,403,{error:"Connection outside pilot scope"});
+      }
       const input = await body(req);
       if (input.phoneNumber && !phoneValid(input.phoneNumber))
         return respond(res,400,{error:"Invalid pairing number"});
-      await connect(id, input.phoneNumber, true);
-      return respond(res,202,{started:true});
+      try {
+        await connect(id, input.phoneNumber, true);
+        console.info("BYON explicit pairing start accepted");
+        return respond(res,202,{started:true});
+      } catch (error) {
+        const reasons = {"WhatsApp Web version unavailable":"VERSION_UNAVAILABLE", "AUTH_STORE_UNAVAILABLE":"AUTH_STORE_UNAVAILABLE", "SOCKET_INITIALIZATION_FAILED":"SOCKET_INITIALIZATION_FAILED", "SESSION_CAPACITY_REACHED":"SESSION_CAPACITY_REACHED", "Pairing code unavailable; retry later":"PAIRING_CODE_UNAVAILABLE"};
+        const reason = Object.hasOwn(reasons,error?.message) ? reasons[error.message] : "START_UNAVAILABLE";
+        console.warn("BYON explicit pairing start failed", { reason });
+        return respond(res,503,{error:"Pairing unavailable",reason});
+      }
     }
     if (req.method === "POST" && action === "revoke") {
       await revoke(id);
       return respond(res,200,{revoked:true});
     }
+    if (runtime.dryRun && req.method === "POST" && ["send","notify"].includes(action)) return respond(res,409,{error:"Gateway dry run: sending disabled"});
     const entry = sessions.get(id);
     if (!entry || entry.stopped) return respond(res,503,{error:"Session unavailable"});
     if (req.method === "GET" && action === "status")
@@ -463,8 +518,9 @@ const server = createServer(async (req, res) => {
     return respond(res,503,{error:"Gateway operation unavailable"});
   }
 });
-server.listen(port,"0.0.0.0",() => console.info("W-Bot isolated customer gateway ready"));
+server.listen(port,runtime.host,() => console.info("W-Bot isolated customer gateway ready"));
 async function synchronize() {
+  if (!runtime.connectEnabled) return;
   let allowed;
   try {
     const response = await fetch(apiOrigin + "/internal/byon/bootstrap", {
@@ -472,7 +528,7 @@ async function synchronize() {
     });
     if (!response.ok) return;
     const data = await response.json();
-    allowed = new Set((data.connectionIds || []).filter(idValid).slice(0,maxSessions));
+    allowed = new Set((data.connectionIds || []).filter(id=>idValid(id)&&pilotScope.allows(id)).slice(0,maxSessions));
   } catch {
     console.warn("BYON session policy sync temporarily unavailable");
     return;
