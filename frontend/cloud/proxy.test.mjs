@@ -44,3 +44,19 @@ test("cross origin and missing proxy configuration are rejected",async()=>{
   assert.equal((await handleCloudRequest(req("/portal/api/plans"),{...env,WBOT_PROXY_TOKEN:""},deny)).status,503);
   assert.equal((await handleCloudRequest(new Request("https://preview.example/portal/api/plans"),env,deny)).status,503);
 });
+
+test("static directory routes normalize without bypassing the platform gate",async()=>{
+  for(const p of ["/portal","/pricing","/translation","/faq"]) {
+    const res=await handleCloudRequest(req(p),env,deny);
+    assert.equal(res.status,308);assert.equal(res.headers.get("location"),p+"/");
+  }
+  for(const p of ["/portal/platform","/portal/platform/","/portal/platform/index.html"]) {
+    assert.equal((await handleCloudRequest(req(p),env,deny)).status,401,p);
+  }
+});
+test("configuration errors distinguish origin and token without leaking values",async()=>{
+  for(const [changes,expected] of [[{WBOT_PORTAL_ORIGIN:""},/WBOT_PORTAL_ORIGIN/],[{WBOT_PORTAL_ORIGIN:"https://wrong.example"},/does not match/],[{WBOT_PROXY_TOKEN:""},/WBOT_PROXY_TOKEN/]]) {
+    const res=await handleCloudRequest(req("/portal/api/plans"),{...env,...changes},deny);
+    assert.equal(res.status,503);assert.match((await res.json()).error,expected);
+  }
+});
